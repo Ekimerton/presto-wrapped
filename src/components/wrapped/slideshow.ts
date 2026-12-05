@@ -3,7 +3,7 @@ import type { WrappedSummary } from '@/wrappedStats.ts';
 export const DEFAULT_SLIDE_DURATION_SEC = 6;
 export const MIN_SLIDE_DURATION_SEC = 2;
 export const MAX_SLIDE_DURATION_SEC = 30;
-export const SLIDE_DURATION_STORAGE_KEY = 'taplog.wrapped.slideSeconds';
+export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds';
 
 export type WrappedSlideId =
   | 'taps'

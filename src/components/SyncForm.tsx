@@ -170,7 +170,7 @@ export function SyncForm({
               inputMode="url"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="https://your-taplog.pages.dev"
+              placeholder="https://presto-wrapped.pages.dev"
               className="input-control mono"
               value={proxyInput}
               onChange={(e) => setProxyInput(e.target.value)}

@@ -53,7 +53,7 @@ async function writeWebResponse(res: ServerResponse, webRes: Response): Promise<
 
 function prestoApiDevPlugin(): Plugin {
   return {
-    name: 'taplog-presto-api-dev',
+    name: 'presto-wrapped-api-dev',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url || '/';

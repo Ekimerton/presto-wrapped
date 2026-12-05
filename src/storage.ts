@@ -1,6 +1,6 @@
 import type { PrestoCard, PrestoEvent, StoredDataset, SyncResponse } from './types.ts';
 
-export const STORAGE_KEY = 'taplog_presto_v1';
+export const STORAGE_KEY = 'presto_wrapped_v1';
 
 function isValidCard(value: unknown): value is PrestoCard {
   if (!value || typeof value !== 'object') return false;

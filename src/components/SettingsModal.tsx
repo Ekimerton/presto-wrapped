@@ -118,8 +118,8 @@ export function SettingsModal({
           <h3 className="settings-title">Self-Hosted Proxy URL</h3>
           <p className="settings-desc">
             Leave blank to use this site&apos;s built-in stateless{' '}
-            <span className="mono">/api/sync</span> endpoint, or point TapLog to
-            your own Cloudflare Pages/Workers deployment.
+            <span className="mono">/api/sync</span> endpoint, or point PRESTO
+            Wrapped to your own Cloudflare Pages/Workers deployment.
           </p>
           <input
             id="settings-proxy-input"
@@ -128,7 +128,7 @@ export function SettingsModal({
             autoCapitalize="none"
             spellCheck={false}
             className="input-control mono"
-            placeholder="https://your-taplog.pages.dev"
+            placeholder="https://presto-wrapped.pages.dev"
             value={proxyInput}
             onChange={(e) => setProxyInput(e.target.value)}
           />

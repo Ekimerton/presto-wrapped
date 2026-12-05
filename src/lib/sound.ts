@@ -12,8 +12,8 @@ import {
   type ThemeName,
 } from 'cuelume';
 
-const ENABLED_STORAGE_KEY = 'taplog.sound.enabled';
-const THEME_STORAGE_KEY = 'taplog.sound.theme';
+const ENABLED_STORAGE_KEY = 'presto_wrapped.sound.enabled';
+const THEME_STORAGE_KEY = 'presto_wrapped.sound.theme';
 const DEFAULT_VOLUME = 0.75;
 const COUNT_CUE_COOLDOWN_MS = 450;
 const REVEAL_CUE_COOLDOWN_MS = 500;

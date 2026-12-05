@@ -16,9 +16,9 @@ export function Header({
       <div className="shell-inner top-header-inner">
         <div className="brand-group">
           <span className="brand-mark" aria-hidden="true">
-            TL
+            PW
           </span>
-          <span className="brand-title">TapLog</span>
+          <span className="brand-title">PRESTO Wrapped</span>
           {hasDataset && isDemo ? <span className="demo-tag">Sample</span> : null}
         </div>
 

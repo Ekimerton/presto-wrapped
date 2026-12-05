@@ -1,6 +1,6 @@
 import type { ApiErrorPayload, HealthResponse, SyncResponse } from './types.ts';
 
-export const PROXY_URL_STORAGE_KEY = 'taplog_proxy_url_v1';
+export const PROXY_URL_STORAGE_KEY = 'presto_wrapped_proxy_url_v1';
 
 export class SyncClientError extends Error {
   readonly code: string;

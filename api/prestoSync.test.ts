@@ -28,7 +28,7 @@ function makeFakeJwt(claims: Record<string, unknown>): string {
 }
 
 function makeSyncPostRequest(body: unknown): Request {
-  return new Request('https://taplog.example/api/sync', {
+  return new Request('https://presto-wrapped.example/api/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -38,7 +38,7 @@ function makeSyncPostRequest(body: unknown): Request {
 describe('handleHealthRequest', () => {
   it('returns stateless health JSON with CORS and no-store headers', async () => {
     const res = handleHealthRequest(
-      new Request('https://taplog.example/api/health', { method: 'GET' }),
+      new Request('https://presto-wrapped.example/api/health', { method: 'GET' }),
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toContain('no-store');
@@ -54,7 +54,7 @@ describe('handleHealthRequest', () => {
 
   it('handles OPTIONS preflight with 204', () => {
     const res = handleHealthRequest(
-      new Request('https://taplog.example/api/health', { method: 'OPTIONS' }),
+      new Request('https://presto-wrapped.example/api/health', { method: 'OPTIONS' }),
     );
     expect(res.status).toBe(204);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -64,7 +64,7 @@ describe('handleHealthRequest', () => {
 describe('handleSyncRequest', () => {
   it('handles OPTIONS preflight with 204 and CORS headers', async () => {
     const res = await handleSyncRequest(
-      new Request('https://taplog.example/api/sync', { method: 'OPTIONS' }),
+      new Request('https://presto-wrapped.example/api/sync', { method: 'OPTIONS' }),
     );
     expect(res.status).toBe(204);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
@@ -73,7 +73,7 @@ describe('handleSyncRequest', () => {
 
   it('returns 405 on GET to /api/sync', async () => {
     const res = await handleSyncRequest(
-      new Request('https://taplog.example/api/sync', { method: 'GET' }),
+      new Request('https://presto-wrapped.example/api/sync', { method: 'GET' }),
     );
     expect(res.status).toBe(405);
     expect(res.headers.get('Allow')).toContain('POST');
