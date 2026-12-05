@@ -346,7 +346,8 @@ function apiHeaders(
 
 function parseCentsValue(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return Math.round(value);
+    const rounded = Math.round(value);
+    return rounded === 0 ? 0 : rounded;
   }
   if (typeof value === 'string') {
     const cleaned = value.replace(/[$,\s]/g, '');
@@ -354,9 +355,11 @@ function parseCentsValue(value: unknown): number | null {
     const num = Number(cleaned);
     if (!Number.isFinite(num)) return null;
     if (value.includes('$') || value.includes('.')) {
-      return Math.round(num * 100);
+      const rounded = Math.round(num * 100);
+      return rounded === 0 ? 0 : rounded;
     }
-    return Math.round(num);
+    const rounded = Math.round(num);
+    return rounded === 0 ? 0 : rounded;
   }
   return null;
 }
@@ -381,10 +384,14 @@ function firstCents(obj: Record<string, unknown>, keys: string[]): number | null
   return null;
 }
 
+const PASS_TYPE_PATTERN = /(?:^|[\s_-])pass(?:es)?(?:$|[\s_-])/i;
+const TAP_OFF_HINT_PATTERN = /tap[\s_-]*off|\bexit\b|alight|check[\s_-]*out/i;
+
 function classifyEventCategory(
   discriminator: string,
   type: string,
   amountCents: number | null,
+  isTapOff = false,
 ): EventCategory {
   const disc = discriminator.toLowerCase();
   const kind = type.toLowerCase();
@@ -410,7 +417,7 @@ function classifyEventCategory(
     kind.includes('trip') ||
     kind.includes('pass')
   ) {
-    if (amountCents === 0 && kind.includes('transfer')) {
+    if (amountCents === 0 && !isTapOff && !PASS_TYPE_PATTERN.test(kind)) {
       return 'transfer';
     }
     return 'ride';
@@ -858,7 +865,27 @@ function normalizeEventWithHints(
     'balance',
   ]);
 
-  const category = classifyEventCategory(discriminator, type, amountCents);
+  const directionHints = [
+    type,
+    firstFromFields(fields, [
+      'direction',
+      'entryExitIndicator',
+      'tapDirection',
+      'tapType',
+      'actionType',
+      'eventType',
+    ]),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const isTapOffHint = TAP_OFF_HINT_PATTERN.test(directionHints);
+
+  let category = classifyEventCategory(
+    discriminator,
+    type,
+    amountCents,
+    isTapOffHint,
+  );
   const agency =
     firstString(ev, [
       'serviceProviderName',
@@ -1202,20 +1229,6 @@ function normalizeEventWithHints(
       'route',
     ]) || null;
 
-  const directionHints = [
-    type,
-    firstFromFields(fields, [
-      'direction',
-      'entryExitIndicator',
-      'tapDirection',
-      'tapType',
-      'actionType',
-      'eventType',
-    ]),
-  ]
-    .filter(Boolean)
-    .join(' ');
-
   let tapOnLocation: string | null = tapOnExtracted || null;
   let tapOffLocation: string | null = tapOffExtracted || null;
   let tapPhase: TapPhase | null = null;
@@ -1226,9 +1239,7 @@ function normalizeEventWithHints(
 
   if (tapOnLocation && tapOffLocation) {
     tapPhase = 'trip';
-  } else if (
-    /tap[\s_-]*off|\bexit\b|alight|check[\s_-]*out/i.test(directionHints)
-  ) {
+  } else if (isTapOffHint) {
     tapPhase = 'tap-off';
     if (!tapOffLocation && realSingleLocation) {
       tapOffLocation = realSingleLocation;
@@ -1242,6 +1253,15 @@ function normalizeEventWithHints(
     if (!tapOnLocation && realSingleLocation) {
       tapOnLocation = realSingleLocation;
     }
+  }
+
+  if (
+    tapPhase === 'trip' &&
+    category === 'ride' &&
+    amountCents === 0 &&
+    !PASS_TYPE_PATTERN.test(type)
+  ) {
+    category = 'transfer';
   }
 
   const location =

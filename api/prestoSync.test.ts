@@ -1902,13 +1902,18 @@ describe('handleSyncRequest', () => {
 
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
-      events: Array<{ location: string; tapOnLocation?: string }>;
+      events: Array<{ location: string; tapOnLocation?: string; category: string }>;
       meta?: { locationDiagnostics?: string[] };
     };
     expect(data.events.map((e) => e.tapOnLocation)).toEqual([
       'ST GEORGE STATION',
       'TMU STATION',
       'ESNA PARK DR STOP # 1319',
+    ]);
+    expect(data.events.map((e) => e.category)).toEqual([
+      'transfer',
+      'ride',
+      'ride',
     ]);
     expect(data.meta?.locationDiagnostics).toBeUndefined();
   });
@@ -2329,5 +2334,181 @@ describe('handleSyncRequest', () => {
     expect(serializedMeta).not.toContain('312401');
     expect(serializedMeta).not.toContain('private-user@example.com');
     expect(serializedMeta).not.toContain('super-secret-password');
+  });
+
+  it('classifies $0.00 transit usages as free transfers while preserving Tap Off, Pass Usage, and Load', async () => {
+    const accessToken = makeFakeJwt({ medias: ['dpan-zero'] });
+
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `var SETTINGS = {"transId":"tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf1"};`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=c1' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: accessToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-zero',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T15:10:00Z',
+                tripPrice: 0,
+                newEpurseBalance: 2450,
+                serviceProviderId: 11,
+                locationName: 'ST GEORGE STATION',
+              },
+              {
+                discriminator: 'Usage',
+                type: 'Fare Payment',
+                tapTime: '2026-12-03T15:05:00Z',
+                tripPrice: '0.0',
+                newEpurseBalance: 2450,
+                serviceProviderId: 11,
+                locationName: 'SPADINA STATION',
+              },
+              {
+                discriminator: 'Usage',
+                type: 'Fare Payment',
+                tapTime: '2026-12-03T15:00:00Z',
+                tripPrice: '$0.00',
+                newEpurseBalance: 2450,
+                serviceProviderId: 11,
+                locationName: 'OSSINGTON STATION',
+              },
+              {
+                discriminator: 'Usage',
+                type: 'Tap Off',
+                tapTime: '2026-12-03T14:50:00Z',
+                tripPrice: 0,
+                newEpurseBalance: 2450,
+                serviceProviderId: 1,
+                locationName: 'EXHIBITION GO',
+              },
+              {
+                discriminator: 'Usage',
+                type: 'Pass Usage',
+                tapTime: '2026-12-03T14:30:00Z',
+                tripPrice: 0,
+                newEpurseBalance: 2450,
+                serviceProviderId: 11,
+                locationName: 'UNION STATION',
+              },
+              {
+                discriminator: 'Load',
+                tapTime: '2026-12-03T14:00:00Z',
+                loadAmount: 0,
+                newEpurseBalance: 2450,
+                serviceProviderId: 0,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (
+        url.includes('/media/getUsages') ||
+        url.includes('/media/getTransactions') ||
+        url.includes('/v4/media/getEvents')
+      ) {
+        return new Response(JSON.stringify({ events: [], usages: [], transactions: [] }), {
+          status: 200,
+        });
+      }
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{
+        location: string;
+        category: string;
+        tapPhase?: string | null;
+        amountCents: number | null;
+      }>;
+    };
+
+    expect(
+      data.events.map((e) => ({
+        location: e.location,
+        category: e.category,
+        tapPhase: e.tapPhase ?? null,
+        amountCents: e.amountCents,
+      })),
+    ).toEqual([
+      {
+        location: 'ST GEORGE STATION',
+        category: 'transfer',
+        tapPhase: 'tap-on',
+        amountCents: 0,
+      },
+      {
+        location: 'SPADINA STATION',
+        category: 'transfer',
+        tapPhase: 'tap-on',
+        amountCents: 0,
+      },
+      {
+        location: 'OSSINGTON STATION',
+        category: 'transfer',
+        tapPhase: 'tap-on',
+        amountCents: 0,
+      },
+      {
+        location: 'EXHIBITION GO',
+        category: 'ride',
+        tapPhase: 'tap-off',
+        amountCents: 0,
+      },
+      {
+        location: 'UNION STATION',
+        category: 'ride',
+        tapPhase: 'tap-on',
+        amountCents: 0,
+      },
+      {
+        location: 'PRESTO Load',
+        category: 'load',
+        tapPhase: null,
+        amountCents: 0,
+      },
+    ]);
   });
 });

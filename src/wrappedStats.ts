@@ -594,6 +594,17 @@ function formatPeriodLabel(period: WrappedPeriod): string {
   return `${period.slice(5)} Year in Review`;
 }
 
+const PASS_TYPE_PATTERN = /(?:^|[\s_-])pass(?:es)?(?:$|[\s_-])/i;
+
+function isZeroFareTransfer(ev: PrestoEvent): boolean {
+  return (
+    ev.category === 'ride' &&
+    ev.amountCents === 0 &&
+    ev.tapPhase !== 'tap-off' &&
+    !PASS_TYPE_PATTERN.test(ev.type || '')
+  );
+}
+
 function groupIntoTrips(usagesAsc: PrestoEvent[]): {
   trips: GroupedTrip[];
   transfers: PrestoEvent[];
@@ -613,7 +624,7 @@ function groupIntoTrips(usagesAsc: PrestoEvent[]): {
     const date = new Date(ts);
     const info = getTapDisplayInfo(ev);
 
-    if (ev.category === 'transfer') {
+    if (ev.category === 'transfer' || isZeroFareTransfer(ev)) {
       transfers.push(ev);
       const amt = ev.amountCents ?? 0;
       if (amt <= 0) {

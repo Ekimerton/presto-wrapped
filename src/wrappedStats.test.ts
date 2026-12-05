@@ -499,4 +499,55 @@ describe('wrappedStats', () => {
     expect(Number.isNaN(loadSummary.avgTapCents)).toBe(false);
     expect(Number.isNaN(loadSummary.freeTransferPct)).toBe(false);
   });
+
+  it('counts $0.00 non-tap-off ride usages as free transfers while pairing $0.00 tap-off into its trip', () => {
+    const events: PrestoEvent[] = [
+      makeEvent({
+        id: 'go-on',
+        time: localIso(2026, 6, 10, 8, 0),
+        agency: 'GO Transit',
+        location: 'UNION STATION RAIL',
+        tapOnLocation: 'UNION STATION RAIL',
+        tapPhase: 'tap-on',
+        amountCents: 440,
+      }),
+      makeEvent({
+        id: 'go-off-zero',
+        time: localIso(2026, 6, 10, 8, 35),
+        agency: 'GO Transit',
+        type: 'Tap Off',
+        location: 'EXHIBITION GO',
+        tapOffLocation: 'EXHIBITION GO',
+        tapPhase: 'tap-off',
+        amountCents: 0,
+      }),
+      makeEvent({
+        id: 'ttc-zero-ride',
+        time: localIso(2026, 6, 10, 8, 45),
+        category: 'ride',
+        type: 'Fare Payment',
+        agency: 'Toronto Transit Commission',
+        location: '509 HARBOURFRONT - Exhibition Loop',
+        tapOnLocation: 'Exhibition Loop',
+        tapPhase: 'tap-on',
+        amountCents: 0,
+      }),
+    ];
+
+    const summary = computeWrappedSummary(
+      events,
+      'year:2026',
+      new Date(2026, 11, 4, 12, 0),
+    );
+
+    expect(summary.totalTrips).toBe(1);
+    expect(summary.totalTaps).toBe(3);
+    expect(summary.totalSpentCents).toBe(440);
+    expect(summary.freeTransferCount).toBe(1);
+    expect(summary.freeTransferPct).toBe(33.3);
+    expect(summary.estimatedTransferSavingsCents).toBe(330);
+    expect(summary.mostExpensiveTrip?.label).toBe(
+      'UNION STATION RAIL → EXHIBITION GO',
+    );
+  });
 });

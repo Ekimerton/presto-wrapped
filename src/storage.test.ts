@@ -257,4 +257,103 @@ describe('storage & export helpers', () => {
     expect(merged.events[0].route).toBe('Lakeshore West');
     expect(merged.meta).toEqual({ pagesFetched: 3, hasMore: true });
   });
+
+  it('upgrades legacy stored $0.00 ride events to transfer on load while preserving tap-off, pass, load, and paid rides', () => {
+    const legacyDataset = {
+      cards: [
+        {
+          dpan: 'dpan-1',
+          fpan: '31240100001111004',
+          visibleCardNumber: '312401 0000 1111 004',
+          nickname: null,
+          status: 'ACTIVE',
+          mediaType: 'CRDNC',
+          balanceCents: 2000,
+        },
+      ],
+      events: [
+        {
+          id: 'zero-ride',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T15:06:00Z',
+          discriminator: 'Usage',
+          type: 'Fare Payment',
+          category: 'ride' as const,
+          agency: 'Toronto Transit Commission',
+          location: 'ST GEORGE STATION',
+          tapPhase: 'tap-on' as const,
+          amountCents: 0,
+          balanceCents: 2000,
+        },
+        {
+          id: 'zero-tap-off',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T14:45:00Z',
+          discriminator: 'Usage',
+          type: 'Tap Off',
+          category: 'ride' as const,
+          agency: 'GO Transit',
+          location: 'PORT CREDIT GO',
+          tapPhase: 'tap-off' as const,
+          amountCents: 0,
+          balanceCents: 2000,
+        },
+        {
+          id: 'zero-pass',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T12:00:00Z',
+          discriminator: 'Usage',
+          type: 'Pass Usage',
+          category: 'ride' as const,
+          agency: 'Toronto Transit Commission',
+          location: 'UNION STATION',
+          tapPhase: 'tap-on' as const,
+          amountCents: 0,
+          balanceCents: 2000,
+        },
+        {
+          id: 'zero-load',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T10:00:00Z',
+          discriminator: 'Load',
+          type: 'Card Load',
+          category: 'load' as const,
+          agency: 'PRESTO System',
+          location: 'PRESTO Load',
+          amountCents: 0,
+          balanceCents: 2000,
+        },
+        {
+          id: 'paid-ride',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T09:00:00Z',
+          discriminator: 'Usage',
+          type: 'Fare Payment',
+          category: 'ride' as const,
+          agency: 'Toronto Transit Commission',
+          location: 'TMU STATION',
+          tapPhase: 'tap-on' as const,
+          amountCents: 330,
+          balanceCents: 2000,
+        },
+      ],
+      syncedAt: '2026-12-03T16:00:00Z',
+      isDemo: false,
+    };
+
+    saveStoredDataset(legacyDataset);
+    const loaded = loadStoredDataset();
+    expect(loaded?.events.map((e) => [e.id, e.category])).toEqual([
+      ['zero-ride', 'transfer'],
+      ['zero-tap-off', 'ride'],
+      ['zero-pass', 'ride'],
+      ['zero-load', 'load'],
+      ['paid-ride', 'ride'],
+    ]);
+  });
 });

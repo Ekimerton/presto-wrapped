@@ -25,6 +25,20 @@ function isValidSyncMeta(value: unknown): value is SyncResponse['meta'] {
   return typeof m.pagesFetched === 'number' && typeof m.hasMore === 'boolean';
 }
 
+const PASS_TYPE_PATTERN = /(?:^|[\s_-])pass(?:es)?(?:$|[\s_-])/i;
+
+function normalizeStoredEvent(event: PrestoEvent): PrestoEvent {
+  if (
+    event.category === 'ride' &&
+    event.amountCents === 0 &&
+    event.tapPhase !== 'tap-off' &&
+    !PASS_TYPE_PATTERN.test(event.type || '')
+  ) {
+    return { ...event, category: 'transfer' };
+  }
+  return event;
+}
+
 export function loadStoredDataset(): StoredDataset | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -40,7 +54,7 @@ export function loadStoredDataset(): StoredDataset | null {
     }
     return {
       cards: parsed.cards.filter(isValidCard),
-      events: parsed.events.filter(isValidEvent),
+      events: parsed.events.filter(isValidEvent).map(normalizeStoredEvent),
       syncedAt: parsed.syncedAt,
       isDemo: Boolean(parsed.isDemo),
       ...(isValidSyncMeta(parsed.meta) ? { meta: parsed.meta } : {}),
@@ -87,7 +101,7 @@ function mergeEventRecord(
   prev: PrestoEvent | undefined,
   incoming: PrestoEvent,
 ): PrestoEvent {
-  if (!prev) return incoming;
+  if (!prev) return normalizeStoredEvent(incoming);
 
   const agency =
     incoming.agency !== 'PRESTO' && incoming.agency.trim().length > 0
@@ -120,7 +134,7 @@ function mergeEventRecord(
         }
       : undefined;
 
-  return {
+  return normalizeStoredEvent({
     ...prev,
     ...incoming,
     agency,
@@ -130,7 +144,7 @@ function mergeEventRecord(
     ...(tapPhase ? { tapPhase } : { tapPhase: null }),
     ...(route ? { route } : { route: null }),
     ...(rawDetails ? { rawDetails } : {}),
-  };
+  });
 }
 
 export function mergeDatasets(
@@ -160,7 +174,7 @@ export function mergeDatasets(
   const seen = new Map<string, PrestoEvent>();
   if (canMerge) {
     for (const ev of existing.events) {
-      seen.set(eventSignature(ev), ev);
+      seen.set(eventSignature(ev), normalizeStoredEvent(ev));
     }
   }
   for (const ev of incoming.events) {
