@@ -23,6 +23,7 @@ export function SyncForm({
   const [showProxyField, setShowProxyField] = useState(Boolean(proxyBaseUrl));
   const [proxyInput, setProxyInput] = useState(proxyBaseUrl);
   const [pending, setPending] = useState(false);
+  const [progressMessage, setProgressMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -30,6 +31,7 @@ export function SyncForm({
     if (pending) return;
 
     setErrorMessage(null);
+    setProgressMessage('Signing in to PRESTO…');
     setPending(true);
 
     try {
@@ -40,6 +42,7 @@ export function SyncForm({
         email,
         password,
         proxyBaseUrl: cleanedProxy,
+        onProgress: (ev) => setProgressMessage(ev.message),
       });
 
       // Immediately clear credentials from component memory after pulling data.
@@ -53,6 +56,7 @@ export function SyncForm({
       }
     } finally {
       setPending(false);
+      setProgressMessage(null);
     }
   }
 
@@ -191,7 +195,7 @@ export function SyncForm({
           {pending ? (
             <>
               <span className="spinner" aria-hidden="true" />
-              <span>Pulling full PRESTO history…</span>
+              <span>{progressMessage || 'Pulling full PRESTO history…'}</span>
             </>
           ) : (
             submitLabel

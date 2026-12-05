@@ -47,8 +47,23 @@ async function writeWebResponse(res: ServerResponse, webRes: Response): Promise<
   webRes.headers.forEach((value, key) => {
     res.setHeader(key, value);
   });
-  const arrayBuf = await webRes.arrayBuffer();
-  res.end(Buffer.from(arrayBuf));
+  if (!webRes.body) {
+    res.end();
+    return;
+  }
+  res.flushHeaders?.();
+  const reader = webRes.body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        res.write(Buffer.from(value));
+      }
+    }
+  } finally {
+    res.end();
+  }
 }
 
 function prestoApiDevPlugin(): Plugin {

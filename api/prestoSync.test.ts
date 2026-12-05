@@ -2511,4 +2511,345 @@ describe('handleSyncRequest', () => {
       },
     ]);
   });
+
+  it('paginates well past the legacy 20-page / 202-event cap via continuationToken', async () => {
+    const accessToken = makeFakeJwt({ medias: ['dpan-deep-25'] });
+    const totalPages = 25;
+    const perPage = 12;
+
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `var SETTINGS = {"transId":"tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf1"};`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=c1' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: accessToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-deep-25',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(JSON.stringify({ reason: 'Not found' }), {
+          status: 404,
+        });
+      }
+      if (url.endsWith('/v4/media/getEvents')) {
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          continuationToken?: string;
+        };
+        const pageIndex = body.continuationToken
+          ? Number(body.continuationToken.replace('tok-', ''))
+          : 0;
+        const events = Array.from({ length: perPage }, (_, i) => {
+          const seq = pageIndex * perPage + i;
+          return {
+            discriminator: 'Usage',
+            tapTime: new Date(
+              Date.UTC(2026, 11, 4, 12, 0, 0) - seq * 3_600_000,
+            ).toISOString(),
+            tripPrice: 330,
+            newEpurseBalance: 9000 - seq * 5,
+            serviceProviderId: 11,
+            locationName: `STATION ${seq + 1}`,
+          };
+        });
+        const nextTok =
+          pageIndex + 1 < totalPages ? `tok-${pageIndex + 1}` : undefined;
+        return new Response(
+          JSON.stringify({
+            ...(nextTok ? { continuationToken: nextTok } : {}),
+            events,
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{ location: string }>;
+      meta?: { pagesFetched: number; hasMore: boolean };
+    };
+    expect(data.events).toHaveLength(300);
+    expect(data.meta?.pagesFetched).toBe(25);
+    expect(data.meta?.hasMore).toBe(false);
+  });
+
+  it('promotes cursor step to 1000ms after first boundary repeat so page 3 skips wasted -1ms probe', async () => {
+    const accessToken = makeFakeJwt({ medias: ['dpan-cursor-opt'] });
+    const makeEv = (seq: number) => ({
+      discriminator: 'Usage',
+      tapTime: new Date(
+        Date.UTC(2026, 11, 4, 12, 0, 0) - seq * 3_600_000,
+      ).toISOString(),
+      tripPrice: 330,
+      newEpurseBalance: 8000 - seq * 10,
+      serviceProviderId: 11,
+      locationName: `STOP ${seq + 1}`,
+    });
+
+    const page1 = Array.from({ length: 50 }, (_, i) => makeEv(i));
+    const page2 = Array.from({ length: 25 }, (_, i) => makeEv(50 + i));
+    const page3 = Array.from({ length: 10 }, (_, i) => makeEv(75 + i));
+    const page1EndMinus1ms = new Date(
+      Date.parse(page1[49].tapTime) - 1,
+    ).toISOString();
+    const page1EndMinus1000ms = new Date(
+      Date.parse(page1[49].tapTime) - 1000,
+    ).toISOString();
+    const page2EndMinus1000ms = new Date(
+      Date.parse(page2[24].tapTime) - 1000,
+    ).toISOString();
+
+    const requestedEndTimes: string[] = [];
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `var SETTINGS = {"transId":"tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf1"};`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=c1' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: accessToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-cursor-opt',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(JSON.stringify({ reason: 'Not found' }), {
+          status: 404,
+        });
+      }
+      if (url.endsWith('/v4/media/getEvents')) {
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          endTime: string;
+        };
+        requestedEndTimes.push(body.endTime);
+        if (body.endTime === '2040-01-01T00:00:00Z') {
+          return new Response(JSON.stringify({ events: page1 }), {
+            status: 200,
+          });
+        }
+        if (body.endTime === page1EndMinus1ms) {
+          return new Response(JSON.stringify({ events: [page1[49]] }), {
+            status: 200,
+          });
+        }
+        if (body.endTime === page1EndMinus1000ms) {
+          return new Response(JSON.stringify({ events: page2 }), {
+            status: 200,
+          });
+        }
+        if (body.endTime === page2EndMinus1000ms) {
+          return new Response(JSON.stringify({ events: page3 }), {
+            status: 200,
+          });
+        }
+        throw new Error(`Unexpected endTime cursor: ${body.endTime}`);
+      }
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{ location: string }>;
+      meta?: { pagesFetched: number; hasMore: boolean };
+    };
+    expect(data.events).toHaveLength(85);
+    expect(requestedEndTimes).toEqual([
+      '2040-01-01T00:00:00Z',
+      page1EndMinus1ms,
+      page1EndMinus1000ms,
+      page2EndMinus1000ms,
+    ]);
+    expect(data.meta?.hasMore).toBe(false);
+  });
+
+  it('streams NDJSON progress and final result or error when stream: true', async () => {
+    const accessToken = makeFakeJwt({ medias: ['dpan-stream-1'] });
+
+    const makeAuthMock = (invalidCreds: boolean) =>
+      vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/oauth2/v2.0/authorize')) {
+          return new Response(
+            `var SETTINGS = {"transId":"tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf1"};`,
+            { status: 200 },
+          );
+        }
+        if (url.includes('/SelfAsserted')) {
+          if (invalidCreds) {
+            return new Response(
+              JSON.stringify({ status: '400', message: 'Wrong password' }),
+              { status: 200 },
+            );
+          }
+          return new Response(JSON.stringify({ status: '200' }), {
+            status: 200,
+          });
+        }
+        if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+          return new Response(null, {
+            status: 302,
+            headers: { Location: 'msauth://app?code=c1' },
+          });
+        }
+        if (url.includes('/oauth2/v2.0/token')) {
+          return new Response(JSON.stringify({ access_token: accessToken }), {
+            status: 200,
+          });
+        }
+        if (url.endsWith('/v3/media/get')) {
+          return new Response(
+            JSON.stringify({
+              mediaList: [
+                {
+                  mediaInfo: {
+                    dpan: 'dpan-stream-1',
+                    fpan: '31240100001234004',
+                    mediaStatus: 'ACTIVE',
+                    mediaType: 'CRDNC',
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith('/v3/media/getEvents')) {
+          return new Response(
+            JSON.stringify({
+              events: [
+                {
+                  discriminator: 'Usage',
+                  tapTime: '2026-12-03T10:00:00Z',
+                  tripPrice: 330,
+                  newEpurseBalance: 1800,
+                  serviceProviderId: 11,
+                  locationName: 'ST GEORGE STATION',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected call: ${url}`);
+      });
+
+    const okRes = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'rider@example.com',
+        password: 'secret',
+        stream: true,
+      }),
+      makeAuthMock(false),
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('content-type')).toContain('application/x-ndjson');
+    expect(okRes.headers.get('cache-control')).toContain('no-store');
+    const okLines = (await okRes.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(okLines.length).toBeGreaterThanOrEqual(3);
+    expect(okLines[0]).toMatchObject({ type: 'progress', stage: 'auth' });
+    expect(
+      okLines.some((l) => l.type === 'progress' && l.stage === 'cards'),
+    ).toBe(true);
+    expect(
+      okLines.some((l) => l.type === 'progress' && l.stage === 'pages'),
+    ).toBe(true);
+    const finalLine = okLines[okLines.length - 1];
+    expect(finalLine.type).toBe('result');
+    const finalData = finalLine.data as { events: Array<{ location: string }> };
+    expect(finalData.events).toHaveLength(1);
+    expect(finalData.events[0].location).toBe('ST GEORGE STATION');
+
+    const errRes = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'rider@example.com',
+        password: 'wrong',
+        stream: true,
+      }),
+      makeAuthMock(true),
+    );
+    expect(errRes.status).toBe(200);
+    expect(errRes.headers.get('content-type')).toContain('application/x-ndjson');
+    const errLines = (await errRes.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const errLast = errLines[errLines.length - 1];
+    expect(errLast).toMatchObject({
+      type: 'error',
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+      error: 'Wrong password',
+    });
+  });
 });

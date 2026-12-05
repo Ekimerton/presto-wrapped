@@ -40,6 +40,13 @@ export interface SyncMeta {
   locationDiagnostics?: string[];
 }
 
+export interface SyncProgressEvent {
+  stage: 'auth' | 'cards' | 'pages' | 'backfill' | 'enrich';
+  message: string;
+  eventsLoaded?: number;
+  pagesFetched?: number;
+}
+
 export interface SyncResponse {
   cards: PrestoCard[];
   events: PrestoEvent[];

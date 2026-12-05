@@ -2,6 +2,7 @@ import type {
   EventCategory,
   PrestoCard,
   PrestoEvent,
+  SyncProgressEvent,
   SyncResponse,
   TapPhase,
 } from '../src/types.ts';
@@ -58,10 +59,10 @@ const DOMAIN_VALUES_AUTH_V4_URL =
   'https://api-prod.prestoprod.net/atscustomer-ciam/v4/domain/getDomainValues';
 
 const PAGE_SIZE = 50;
-const DEFAULT_MAX_EVENTS = 500;
-const MAX_EVENTS_PER_CARD = 1000;
-const MAX_PAGES_PER_CARD = 20;
-const SYNC_TIME_BUDGET_MS = 22_000;
+const DEFAULT_MAX_EVENTS = 3000;
+const MAX_EVENTS_PER_CARD = 5000;
+const MAX_PAGES_PER_CARD = 200;
+const SYNC_TIME_BUDGET_MS = 120_000;
 
 const stopLookupCache = new Map<string, Map<number, string>>();
 
@@ -1396,6 +1397,12 @@ export function handleHealthRequest(request: Request): Response {
   });
 }
 
+interface SyncCoreResult {
+  status: number;
+  body: unknown;
+  extraHeaders?: Record<string, string>;
+}
+
 export async function handleSyncRequest(
   request: Request,
   fetchImpl: typeof fetch = fetch,
@@ -1411,12 +1418,18 @@ export async function handleSyncRequest(
     );
   }
 
-  let body: { email?: unknown; password?: unknown; limit?: unknown };
+  let body: {
+    email?: unknown;
+    password?: unknown;
+    limit?: unknown;
+    stream?: unknown;
+  };
   try {
     body = (await request.json()) as {
       email?: unknown;
       password?: unknown;
       limit?: unknown;
+      stream?: unknown;
     };
   } catch {
     return jsonResponse(
@@ -1446,6 +1459,112 @@ export async function handleSyncRequest(
     Math.max(1, rawLimit),
   );
   const pageSize = Math.min(PAGE_SIZE, maxEventsPerCard);
+  const wantStream = body?.stream === true;
+
+  if (!wantStream) {
+    const result = await runSyncCore({
+      email,
+      password,
+      maxEventsPerCard,
+      pageSize,
+      fetchImpl,
+    });
+    return jsonResponse(result.body, result.status, result.extraHeaders);
+  }
+
+  const encoder = new TextEncoder();
+  let cancelled = false;
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const sendLine = (lineObj: unknown) => {
+        if (cancelled) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(lineObj)}\n`));
+        } catch {
+          cancelled = true;
+        }
+      };
+
+      try {
+        sendLine({
+          type: 'progress',
+          stage: 'auth',
+          message: 'Signing in to PRESTO…',
+        });
+
+        const result = await runSyncCore({
+          email,
+          password,
+          maxEventsPerCard,
+          pageSize,
+          fetchImpl,
+          onProgress: (ev) => {
+            sendLine({ type: 'progress', ...ev });
+          },
+        });
+
+        if (result.status >= 200 && result.status < 300) {
+          sendLine({ type: 'result', data: result.body });
+        } else {
+          const errPayload =
+            result.body && typeof result.body === 'object'
+              ? (result.body as Record<string, unknown>)
+              : { code: 'SYNC_FAILED', error: 'Sync failed.' };
+          sendLine({
+            type: 'error',
+            status: result.status,
+            ...errPayload,
+          });
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unexpected sync error.';
+        sendLine({
+          type: 'error',
+          status: 500,
+          code: 'SYNC_ERROR',
+          error:
+            sanitizeFieldValue(message).slice(0, 180) ||
+            'Unexpected sync error.',
+        });
+      } finally {
+        if (!cancelled) {
+          try {
+            controller.close();
+          } catch {
+            // Ignore close errors if stream was already closed/cancelled
+          }
+        }
+      }
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
+async function runSyncCore(params: {
+  email: string;
+  password: string;
+  maxEventsPerCard: number;
+  pageSize: number;
+  fetchImpl: typeof fetch;
+  onProgress?: (ev: SyncProgressEvent) => void;
+}): Promise<SyncCoreResult> {
+  const { email, password, maxEventsPerCard, pageSize, fetchImpl, onProgress } =
+    params;
   const syncStartedAt = Date.now();
 
   const { verifier, challenge } = await createPkcePair();
@@ -1473,23 +1592,23 @@ export async function handleSyncRequest(
       },
     );
   } catch {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'UPSTREAM_UNREACHABLE',
         error: 'Could not connect to PRESTO authentication service.',
       },
-      502,
-    );
+    };
   }
 
   if (!authorizeRes.ok) {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'PRESTO_AUTH_UNAVAILABLE',
         error: `PRESTO sign-in returned HTTP ${authorizeRes.status}.`,
       },
-      502,
-    );
+    };
   }
 
   let cookieHeader = mergeCookies(cookies, authorizeRes);
@@ -1500,14 +1619,14 @@ export async function handleSyncRequest(
   const csrf = settings?.csrf;
 
   if (!tx || !csrf) {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'B2C_PARSE_ERROR',
         error:
           'Unexpected response from PRESTO sign-in page (missing CSRF or transaction ID).',
       },
-      502,
-    );
+    };
   }
 
   // Step 2: Submit credentials to B2C SelfAsserted endpoint (never auto-retry)
@@ -1541,26 +1660,26 @@ export async function handleSyncRequest(
       message?: string;
     };
   } catch {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'PRESTO_AUTH_ERROR',
         error: 'PRESTO sign-in returned an unreadable response.',
       },
-      502,
-    );
+    };
   }
 
   if (!selfAssertedRes.ok || selfResult.status !== '200') {
-    return jsonResponse(
-      {
+    return {
+      status: 401,
+      body: {
         code: 'INVALID_CREDENTIALS',
         error:
           typeof selfResult.message === 'string' && selfResult.message.trim()
             ? selfResult.message.trim()
             : 'Invalid PRESTO email or password.',
       },
-      401,
-    );
+    };
   }
 
   // Step 3: Confirm login & capture authorization code (follow intermediate B2C redirects up to 4 hops)
@@ -1626,13 +1745,13 @@ export async function handleSyncRequest(
 
   if (!authCode) {
     if (redirectError) {
-      return jsonResponse(
-        {
+      return {
+        status: 422,
+        body: {
           code: 'PRESTO_AUTH_STEP_REQUIRED',
           error: `PRESTO sign-in did not complete (${redirectError}).`,
         },
-        422,
-      );
+      };
     }
 
     const confirmedBody = (await confirmedRes.text().catch(() => '')).slice(
@@ -1692,13 +1811,13 @@ export async function handleSyncRequest(
     ].join(' ');
 
     if (/captcha|arkose|recaptcha|hcaptcha|turnstile/i.test(combinedSignal)) {
-      return jsonResponse(
-        {
+      return {
+        status: 422,
+        body: {
           code: 'CAPTCHA_REQUIRED',
           error: `PRESTO sign-in presented a CAPTCHA or bot check (${detail}).`,
         },
-        422,
-      );
+      };
     }
 
     if (
@@ -1706,22 +1825,22 @@ export async function handleSyncRequest(
         combinedSignal,
       )
     ) {
-      return jsonResponse(
-        {
+      return {
+        status: 422,
+        body: {
           code: 'MFA_REQUIRED',
           error: `PRESTO requested a Multi-Factor Authentication / verification step (${detail}), which single-step sync cannot complete automatically yet.`,
         },
-        422,
-      );
+      };
     }
 
-    return jsonResponse(
-      {
+    return {
+      status: 422,
+      body: {
         code: 'PRESTO_AUTH_STEP_REQUIRED',
         error: `PRESTO sign-in paused on an extra step instead of completing (${detail}).`,
       },
-      422,
-    );
+    };
   }
 
   // Step 4: Exchange authorization code for short-lived access token
@@ -1745,25 +1864,25 @@ export async function handleSyncRequest(
   );
 
   if (!tokenRes.ok) {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'TOKEN_EXCHANGE_FAILED',
         error: `PRESTO token exchange failed with HTTP ${tokenRes.status}.`,
       },
-      502,
-    );
+    };
   }
 
   const tokenJson = (await tokenRes.json()) as { access_token?: string };
   const accessToken = tokenJson?.access_token;
   if (!accessToken) {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'TOKEN_MISSING',
         error: 'PRESTO did not return an access token.',
       },
-      502,
-    );
+    };
   }
 
   // Step 5: Decode card media IDs from JWT claims and fetch card metadata
@@ -1772,13 +1891,13 @@ export async function handleSyncRequest(
     const claims = decodeJwtPayload(accessToken);
     mediaInputs = extractMediaInputs(claims);
   } catch {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'TOKEN_DECODE_ERROR',
         error: 'Failed to inspect PRESTO session claims.',
       },
-      502,
-    );
+    };
   }
 
   const syncedAt = new Date().toISOString();
@@ -1789,7 +1908,7 @@ export async function handleSyncRequest(
       syncedAt,
       meta: { pagesFetched: 0, hasMore: false },
     };
-    return jsonResponse(emptyPayload, 200);
+    return { status: 200, body: emptyPayload };
   }
 
   const mediaRes = await fetchImpl(MEDIA_GET_URL, {
@@ -1802,13 +1921,13 @@ export async function handleSyncRequest(
   });
 
   if (!mediaRes.ok) {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'MEDIA_FETCH_FAILED',
         error: `Could not fetch PRESTO cards (HTTP ${mediaRes.status}).`,
       },
-      502,
-    );
+    };
   }
 
   const mediaJson = (await mediaRes.json()) as { mediaList?: unknown[] };
@@ -1826,8 +1945,34 @@ export async function handleSyncRequest(
       syncedAt,
       meta: { pagesFetched: 0, hasMore: false },
     };
-    return jsonResponse(noCardsPayload, 200);
+    return { status: 200, body: noCardsPayload };
   }
+
+  onProgress?.({
+    stage: 'cards',
+    message: `Found ${cardRecords.length} ${cardRecords.length === 1 ? 'card' : 'cards'} — loading trip history…`,
+    eventsLoaded: 0,
+    pagesFetched: 0,
+  });
+
+  const cardEventCounts = new Map<string, number>();
+  const cardPageCounts = new Map<string, number>();
+  const getTotals = () => ({
+    eventsLoaded: Array.from(cardEventCounts.values()).reduce((s, n) => s + n, 0),
+    pagesFetched: Array.from(cardPageCounts.values()).reduce((s, n) => s + n, 0),
+  });
+  const emitProgress = (
+    stage: SyncProgressEvent['stage'],
+    messageForTotals: (totals: { eventsLoaded: number; pagesFetched: number }) => string,
+  ) => {
+    const totals = getTotals();
+    onProgress?.({
+      stage,
+      message: messageForTotals(totals),
+      eventsLoaded: totals.eventsLoaded,
+      pagesFetched: totals.pagesFetched,
+    });
+  };
 
   // Step 6: Fetch full history per card with pagination, v4 backfill, usage enrichment, and stop lookup
   const startTime = '1900-01-22T15:38:33.79Z';
@@ -2408,6 +2553,12 @@ export async function handleSyncRequest(
     let hasMore = false;
     let totalRawFetched = winning.firstPage.rawCount;
     let minTimeMs: number | null = winning.firstPage.oldestTimeMs;
+    const cardKey = card.dpan;
+
+    const syncCardCounters = () => {
+      cardEventCounts.set(cardKey, collectedMap.size);
+      cardPageCounts.set(cardKey, pagesFetched);
+    };
 
     const ingestBundles = (bundles: NormalizedEventBundle[]): number => {
       let added = 0;
@@ -2438,12 +2589,19 @@ export async function handleSyncRequest(
     ) => {
       if (ingestInitial) {
         ingestBundles(initialPage.bundles);
+        syncCardCounters();
+        emitProgress(
+          'pages',
+          ({ eventsLoaded, pagesFetched: tp }) =>
+            `Loaded ${eventsLoaded} events (page ${tp})…`,
+        );
       }
 
       let nextToken = initialPage.continuationToken;
       let lastRawCount = initialPage.rawCount;
       const seenTokens = new Set<string>();
       let reachedNaturalEnd = false;
+      let cursorStepMs = 1;
 
       while (
         pagesFetched < MAX_PAGES_PER_CARD &&
@@ -2468,6 +2626,7 @@ export async function handleSyncRequest(
             card,
           );
           if (!pageRes.ok || pageRes.rawCount === 0) {
+            syncCardCounters();
             reachedNaturalEnd = true;
             break;
           }
@@ -2475,6 +2634,12 @@ export async function handleSyncRequest(
           const added = ingestBundles(pageRes.bundles);
           lastRawCount = pageRes.rawCount;
           nextToken = pageRes.continuationToken;
+          syncCardCounters();
+          emitProgress(
+            'pages',
+            ({ eventsLoaded, pagesFetched: tp }) =>
+              `Loaded ${eventsLoaded} events (page ${tp})…`,
+          );
           if (added === 0) {
             reachedNaturalEnd = true;
             break;
@@ -2485,7 +2650,7 @@ export async function handleSyncRequest(
         ) {
           const prevMinMs = minTimeMs;
           pagesFetched += 1;
-          const cursorEnd = new Date(prevMinMs - 1).toISOString();
+          const cursorEnd = new Date(prevMinMs - cursorStepMs).toISOString();
           const pageRes = await postEventsEndpoint(
             'paginate-cursor',
             endpointUrl,
@@ -2500,6 +2665,7 @@ export async function handleSyncRequest(
             card,
           );
           if (!pageRes.ok) {
+            syncCardCounters();
             reachedNaturalEnd = true;
             break;
           }
@@ -2507,10 +2673,12 @@ export async function handleSyncRequest(
           let added = ingestBundles(pageRes.bundles);
           lastRawCount = pageRes.rawCount;
           nextToken = pageRes.continuationToken;
+          syncCardCounters();
 
           if (
             added === 0 &&
             pageRes.rawCount > 0 &&
+            cursorStepMs === 1 &&
             pagesFetched < MAX_PAGES_PER_CARD &&
             collectedMap.size < maxEventsPerCard &&
             Date.now() - syncStartedAt < SYNC_TIME_BUDGET_MS
@@ -2532,6 +2700,7 @@ export async function handleSyncRequest(
               card,
             );
             if (!retryRes.ok || retryRes.rawCount === 0) {
+              syncCardCounters();
               reachedNaturalEnd = true;
               break;
             }
@@ -2539,13 +2708,34 @@ export async function handleSyncRequest(
             added = ingestBundles(retryRes.bundles);
             lastRawCount = retryRes.rawCount;
             nextToken = retryRes.continuationToken;
-            if (added === 0) {
+            syncCardCounters();
+            if (added > 0) {
+              cursorStepMs = 1000;
+              emitProgress(
+                'pages',
+                ({ eventsLoaded, pagesFetched: tp }) =>
+                  `Loaded ${eventsLoaded} events (page ${tp})…`,
+              );
+            } else {
               reachedNaturalEnd = true;
               break;
             }
           } else if (added === 0 || pageRes.rawCount === 0) {
+            if (added > 0) {
+              emitProgress(
+                'pages',
+                ({ eventsLoaded, pagesFetched: tp }) =>
+                  `Loaded ${eventsLoaded} events (page ${tp})…`,
+              );
+            }
             reachedNaturalEnd = true;
             break;
+          } else {
+            emitProgress(
+              'pages',
+              ({ eventsLoaded, pagesFetched: tp }) =>
+                `Loaded ${eventsLoaded} events (page ${tp})…`,
+            );
           }
         } else {
           reachedNaturalEnd = true;
@@ -2582,6 +2772,11 @@ export async function handleSyncRequest(
         (minTimeMs !== null && syncStartedAt - minTimeMs >= 60 * 86_400_000));
 
     if (shouldProbeV4Backfill) {
+      emitProgress(
+        'backfill',
+        ({ eventsLoaded }) =>
+          `Checking older history (${eventsLoaded} events so far)…`,
+      );
       const backfillEndTime =
         minTimeMs !== null ? new Date(minTimeMs - 1000).toISOString() : endTime;
       for (const v4Url of [MEDIA_EVENTS_V4_URL, API_PROD_EVENTS_V4_URL]) {
@@ -2609,7 +2804,13 @@ export async function handleSyncRequest(
         if (v4Res.ok) {
           totalRawFetched += v4Res.rawCount;
           const added = ingestBundles(v4Res.bundles);
+          syncCardCounters();
           if (added > 0) {
+            emitProgress(
+              'pages',
+              ({ eventsLoaded, pagesFetched: tp }) =>
+                `Loaded ${eventsLoaded} events (page ${tp})…`,
+            );
             await paginateEndpoint(
               v4Url,
               rawMediaType || 'CRDNC',
@@ -2621,6 +2822,7 @@ export async function handleSyncRequest(
           }
           break;
         }
+        syncCardCounters();
       }
     }
 
@@ -2647,68 +2849,106 @@ export async function handleSyncRequest(
     const mergeUsageList = (usages: NormalizedEventBundle[]) => {
       if (usages.length === 0) return;
       const usedUsageIdx = new Set<number>();
+      const BUCKET_MS = 300_000;
+
+      const usageTimeMs = new Array<number>(usages.length);
+      const usageById = new Map<string, number[]>();
+      const usageByExactTime = new Map<string, number[]>();
+      const usageByTimeBucket = new Map<number, number[]>();
+
+      for (let i = 0; i < usages.length; i += 1) {
+        const u = usages[i];
+        if (u.usageId) {
+          const idList = usageById.get(u.usageId);
+          if (idList) idList.push(i);
+          else usageById.set(u.usageId, [i]);
+        }
+        const tStr = u.event.time;
+        const exactList = usageByExactTime.get(tStr);
+        if (exactList) exactList.push(i);
+        else usageByExactTime.set(tStr, [i]);
+
+        const ms = Date.parse(tStr);
+        usageTimeMs[i] = ms;
+        if (Number.isFinite(ms)) {
+          const bucket = Math.floor(ms / BUCKET_MS);
+          const bList = usageByTimeBucket.get(bucket);
+          if (bList) bList.push(i);
+          else usageByTimeBucket.set(bucket, [i]);
+        }
+      }
 
       const findUsageMatch = (
         bundle: NormalizedEventBundle,
       ): NormalizedEventBundle | null => {
         if (bundle.usageId) {
-          const exactIdIdx = usages.findIndex(
-            (u, idx) => !usedUsageIdx.has(idx) && u.usageId === bundle.usageId,
-          );
-          if (exactIdIdx !== -1) {
-            usedUsageIdx.add(exactIdIdx);
-            return usages[exactIdIdx];
+          const idCandidates = usageById.get(bundle.usageId);
+          if (idCandidates) {
+            for (const idx of idCandidates) {
+              if (!usedUsageIdx.has(idx)) {
+                usedUsageIdx.add(idx);
+                return usages[idx];
+              }
+            }
           }
         }
         const ev = bundle.event;
-        const exactTimeIdx = usages.findIndex(
-          (u, idx) => !usedUsageIdx.has(idx) && u.event.time === ev.time,
-        );
-        if (exactTimeIdx !== -1) {
-          usedUsageIdx.add(exactTimeIdx);
-          return usages[exactTimeIdx];
+        const exactCandidates = usageByExactTime.get(ev.time);
+        if (exactCandidates) {
+          for (const idx of exactCandidates) {
+            if (!usedUsageIdx.has(idx)) {
+              usedUsageIdx.add(idx);
+              return usages[idx];
+            }
+          }
         }
         const evTimeMs = Date.parse(ev.time);
         if (!Number.isFinite(evTimeMs)) return null;
 
+        const centerBucket = Math.floor(evTimeMs / BUCKET_MS);
         let bestIdx = -1;
         let bestScore = Infinity;
-        for (let i = 0; i < usages.length; i += 1) {
-          if (usedUsageIdx.has(i)) continue;
-          const u = usages[i].event;
-          const uTimeMs = Date.parse(u.time);
-          if (!Number.isFinite(uTimeMs)) continue;
-          const diff = Math.abs(evTimeMs - uTimeMs);
-          if (diff > 300_000) continue;
-          const sameRealAgency =
-            ev.agency !== 'PRESTO' &&
-            u.agency !== 'PRESTO' &&
-            ev.agency === u.agency;
-          const sameAmount =
-            ev.amountCents !== null &&
-            u.amountCents !== null &&
-            ev.amountCents === u.amountCents;
-          if (diff > 60_000 && (!sameRealAgency || !sameAmount)) {
-            continue;
-          }
-          let score = diff;
-          if (
-            ev.agency !== 'PRESTO' &&
-            u.agency !== 'PRESTO' &&
-            ev.agency !== u.agency
-          ) {
-            score += 30_000;
-          }
-          if (
-            ev.amountCents !== null &&
-            u.amountCents !== null &&
-            ev.amountCents !== u.amountCents
-          ) {
-            score += 10_000;
-          }
-          if (score < bestScore) {
-            bestScore = score;
-            bestIdx = i;
+
+        for (let b = centerBucket - 1; b <= centerBucket + 1; b += 1) {
+          const bucketCandidates = usageByTimeBucket.get(b);
+          if (!bucketCandidates) continue;
+          for (const i of bucketCandidates) {
+            if (usedUsageIdx.has(i)) continue;
+            const uTimeMs = usageTimeMs[i];
+            if (!Number.isFinite(uTimeMs)) continue;
+            const diff = Math.abs(evTimeMs - uTimeMs);
+            if (diff > 300_000) continue;
+            const u = usages[i].event;
+            const sameRealAgency =
+              ev.agency !== 'PRESTO' &&
+              u.agency !== 'PRESTO' &&
+              ev.agency === u.agency;
+            const sameAmount =
+              ev.amountCents !== null &&
+              u.amountCents !== null &&
+              ev.amountCents === u.amountCents;
+            if (diff > 60_000 && (!sameRealAgency || !sameAmount)) {
+              continue;
+            }
+            let score = diff;
+            if (
+              ev.agency !== 'PRESTO' &&
+              u.agency !== 'PRESTO' &&
+              ev.agency !== u.agency
+            ) {
+              score += 30_000;
+            }
+            if (
+              ev.amountCents !== null &&
+              u.amountCents !== null &&
+              ev.amountCents !== u.amountCents
+            ) {
+              score += 10_000;
+            }
+            if (score < bestScore || (score === bestScore && i < bestIdx)) {
+              bestScore = score;
+              bestIdx = i;
+            }
           }
         }
         if (bestIdx !== -1) {
@@ -2731,11 +2971,23 @@ export async function handleSyncRequest(
       });
     };
 
+    let emittedEnrichProgress = false;
+    const notifyEnriching = () => {
+      if (emittedEnrichProgress) return;
+      emittedEnrichProgress = true;
+      emitProgress(
+        'enrich',
+        ({ eventsLoaded }) =>
+          `Resolving station names for ${eventsLoaded} events…`,
+      );
+    };
+
     const needsEnrichment = cardBundles.filter(eventNeedsEnrichment);
     if (
       needsEnrichment.length > 0 &&
       Date.now() - syncStartedAt < SYNC_TIME_BUDGET_MS - 1500
     ) {
+      notifyEnriching();
       let minNeedMs: number | null = null;
       let maxNeedMs: number | null = null;
       for (const b of needsEnrichment) {
@@ -2768,7 +3020,8 @@ export async function handleSyncRequest(
         } = {},
       ): Promise<{ bundles: NormalizedEventBundle[]; diagnostic: string }> => {
         const collected: NormalizedEventBundle[] = [];
-        const maxPages = opts.maxPages ?? 4;
+        const baseMaxPages = opts.maxPages ?? 4;
+        let effectiveMaxPages = baseMaxPages;
         const includeActionItemType = opts.includeActionItemType ?? false;
         const channelType = opts.channelType ?? 'SELF_MOBILE_APP';
 
@@ -2783,7 +3036,7 @@ export async function handleSyncRequest(
         let allSampleKeys: string[] = [];
         let failureSummary = '';
 
-        for (let p = 0; p < maxPages; p += 1) {
+        for (let p = 0; p < effectiveMaxPages; p += 1) {
           if (Date.now() - syncStartedAt >= SYNC_TIME_BUDGET_MS - 1000) break;
           const payload: Record<string, unknown> = {
             mediaInput: activeMediaInput,
@@ -2837,6 +3090,21 @@ export async function handleSyncRequest(
           }
           if (res.bundles.length === 0) break;
           collected.push(...res.bundles);
+          if (
+            p === 0 &&
+            needsEnrichment.length > 100 &&
+            res.bundles.some(
+              (b) =>
+                Boolean(b.event.tapOnLocation) ||
+                Boolean(b.event.tapOffLocation) ||
+                !isGenericLocationLabel(b.event.location, b.event.agency),
+            )
+          ) {
+            effectiveMaxPages = Math.max(
+              baseMaxPages,
+              Math.min(25, Math.ceil(needsEnrichment.length / 25) + 2),
+            );
+          }
           if (res.continuationToken && !seenToks.has(res.continuationToken)) {
             seenToks.add(res.continuationToken);
             nextTok = res.continuationToken;
@@ -3001,6 +3269,7 @@ export async function handleSyncRequest(
       bundlesNeedingStopLookup.length > 0 &&
       Date.now() - syncStartedAt < SYNC_TIME_BUDGET_MS - 1000
     ) {
+      notifyEnriching();
       const needGo = bundlesNeedingStopLookup.some(
         (b) => b.event.agency === 'GO Transit' || b.event.agency === 'PRESTO',
       );
@@ -3194,20 +3463,31 @@ export async function handleSyncRequest(
           );
           if (pendingIds.length === 0) break;
 
-          const { map, diagnostic } = await fetchAuthDomainValuesById(
-            attempt.label,
-            attempt.url,
-            attempt.domainId,
-            pendingIds,
-            winning.mediaTypeHeader,
-            attempt.channelType,
-          );
-          diagnostics.push(diagnostic);
-          if (map.size > 0) {
-            for (const [k, v] of map.entries()) {
-              authStops.set(k, v);
+          const maxChunks = 6;
+          for (
+            let offset = 0;
+            offset < pendingIds.length && offset < maxChunks * 50;
+            offset += 50
+          ) {
+            if (Date.now() - syncStartedAt >= SYNC_TIME_BUDGET_MS - 1500) break;
+            const batchIds = pendingIds.slice(offset, offset + 50);
+            const { map, diagnostic } = await fetchAuthDomainValuesById(
+              attempt.label,
+              attempt.url,
+              attempt.domainId,
+              batchIds,
+              winning.mediaTypeHeader,
+              attempt.channelType,
+            );
+            diagnostics.push(diagnostic);
+            if (map.size > 0) {
+              for (const [k, v] of map.entries()) {
+                authStops.set(k, v);
+              }
+              applyStopMaps(authStops);
+            } else if (!/:\s*2\d\d\b/.test(diagnostic)) {
+              break;
             }
-            applyStopMaps(authStops);
           }
           if (stillUnresolvedIds.every((id) => authStops.has(id))) {
             break;
@@ -3260,13 +3540,13 @@ export async function handleSyncRequest(
   }
 
   if (succeededResults.length === 0 && failureReasons.length > 0) {
-    return jsonResponse(
-      {
+    return {
+      status: 502,
+      body: {
         code: 'EVENTS_FETCH_FAILED',
         error: `Could not retrieve card activity from PRESTO (${failureReasons[0]}).`,
       },
-      502,
-    );
+    };
   }
 
   const events = succeededResults
@@ -3310,5 +3590,5 @@ export async function handleSyncRequest(
       ...(locationDiagnostics.length > 0 ? { locationDiagnostics } : {}),
     },
   };
-  return jsonResponse(payload, 200);
+  return { status: 200, body: payload };
 }

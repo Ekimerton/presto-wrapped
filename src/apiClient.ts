@@ -1,4 +1,9 @@
-import type { ApiErrorPayload, HealthResponse, SyncResponse } from './types.ts';
+import type {
+  ApiErrorPayload,
+  HealthResponse,
+  SyncProgressEvent,
+  SyncResponse,
+} from './types.ts';
 
 export const PROXY_URL_STORAGE_KEY = 'presto_wrapped_proxy_url_v1';
 
@@ -56,6 +61,7 @@ export async function syncPresto(params: {
   password: string;
   proxyBaseUrl?: string;
   limit?: number;
+  onProgress?: (event: SyncProgressEvent) => void;
 }): Promise<SyncResponse> {
   const url = buildApiUrl(params.proxyBaseUrl, '/api/sync');
 
@@ -70,7 +76,8 @@ export async function syncPresto(params: {
       body: JSON.stringify({
         email: params.email.trim(),
         password: params.password,
-        limit: params.limit ?? 500,
+        limit: params.limit ?? 3000,
+        stream: true,
       }),
     });
   } catch {
@@ -78,6 +85,89 @@ export async function syncPresto(params: {
       'Could not reach the sync proxy. Check your connection or custom proxy URL.',
       'NETWORK_ERROR',
       0,
+    );
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/x-ndjson') && response.body) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: SyncResponse | null = null;
+
+    const processLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let msg: unknown;
+      try {
+        msg = JSON.parse(trimmed);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+      const rec = msg as Record<string, unknown>;
+      if (rec.type === 'progress') {
+        params.onProgress?.({
+          stage: (rec.stage as SyncProgressEvent['stage']) || 'pages',
+          message:
+            typeof rec.message === 'string'
+              ? rec.message
+              : 'Pulling full PRESTO history…',
+          ...(typeof rec.eventsLoaded === 'number'
+            ? { eventsLoaded: rec.eventsLoaded }
+            : {}),
+          ...(typeof rec.pagesFetched === 'number'
+            ? { pagesFetched: rec.pagesFetched }
+            : {}),
+        });
+      } else if (rec.type === 'error') {
+        const errMsg =
+          typeof rec.error === 'string' ? rec.error : 'Sync failed';
+        const errCode =
+          typeof rec.code === 'string' ? rec.code : 'SYNC_FAILED';
+        const errStatus =
+          typeof rec.status === 'number' ? rec.status : 500;
+        throw new SyncClientError(errMsg, errCode, errStatus);
+      } else if (rec.type === 'result' && rec.data) {
+        finalResult = rec.data as SyncResponse;
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newlineIdx = buffer.indexOf('\n');
+        while (newlineIdx !== -1) {
+          const line = buffer.slice(0, newlineIdx);
+          buffer = buffer.slice(newlineIdx + 1);
+          processLine(line);
+          newlineIdx = buffer.indexOf('\n');
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+    } catch (err) {
+      if (err instanceof SyncClientError) {
+        throw err;
+      }
+      throw new SyncClientError(
+        'Connection interrupted while streaming PRESTO history.',
+        'NETWORK_ERROR',
+        0,
+      );
+    }
+
+    if (finalResult) {
+      return finalResult;
+    }
+    throw new SyncClientError(
+      'Sync stream ended unexpectedly.',
+      'STREAM_INCOMPLETE',
+      502,
     );
   }
 
