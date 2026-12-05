@@ -1,3 +1,24 @@
 name = "presto-wrapped"
-compatibility_date = "2026-01-01"
-pages_build_output_dir = "dist"
+main = "worker/index.ts"
+compatibility_date = "2026-12-05"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1

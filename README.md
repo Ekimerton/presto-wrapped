@@ -16,7 +16,7 @@ PRESTO Wrapped keeps that proxy **100% stateless and auditable** (`api/prestoSyn
 - **No refresh tokens:** `offline_access` is omitted from the OAuth scope and `rememberMe=false` is sent to B2C, so no long-lived token is ever created.
 - **No caching:** every response returns `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`, and `Referrer-Policy: no-referrer`.
 - **Client-side storage only:** fetched cards and trip events are saved locally on your phone (`localStorage`) so repeated syncs merge cleanly and you can export CSV or JSON anytime.
-- **Bring-your-own proxy:** CORS is enabled on `/api/sync` and `/api/health`, so anyone can deploy their own Cloudflare Pages instance (`presto-wrapped`) and paste its URL into Settings.
+- **Bring-your-own proxy:** CORS is enabled on `/api/sync` and `/api/health`, so anyone can deploy their own Cloudflare Worker instance (`presto-wrapped`) and paste its URL into Settings.
 
 ---
 
@@ -29,21 +29,23 @@ npm install
 npm run dev
 ```
 
-Vite serves the React frontend and automatically mounts `/api/health` and `/api/sync` in `vite.config.ts` using the exact same Web-Standard handler as Cloudflare Pages Functions.
+Vite serves the React frontend and automatically mounts `/api/health` and `/api/sync` in `vite.config.ts` using the exact same Web-Standard handler as the Cloudflare Worker. You can also preview the built static assets and Worker together locally with `npm run build && npx wrangler dev`.
 
 ### Scripts
 
 - `npm run dev` — start local frontend + stateless API middleware
 - `npm test` — run Vitest unit tests (`api/prestoSync.test.ts`, `src/wrappedStats.test.ts`, `src/storage.test.ts`, `src/lib/sound.test.ts`, `src/components/wrapped/slideshow.test.ts`)
-- `npm run typecheck` — run TypeScript checks across `src/`, `api/`, `functions/`, and `vite.config.ts`
+- `npm run typecheck` — run TypeScript checks across `src/`, `api/`, `worker/`, and `vite.config.ts`
 - `npm run lint` — run `oxlint` checks
 - `npm run build` — typecheck and build production assets to `dist/`
+- `npm run cf-typegen` — regenerate `worker-configuration.d.ts` from `wrangler.toml`
+- `npm run deploy` — build `dist/` and deploy the Worker + Static Assets via Wrangler
 
 ---
 
-## Deploying to Cloudflare Pages (No Vercel)
+## Deploying to Cloudflare Workers
 
-This project uses `wrangler.toml` (`name = "presto-wrapped"`) and `functions/api/` (`sync.ts`, `health.ts`) for zero-config deployment on Cloudflare Pages:
+This project deploys as a **Cloudflare Worker with Static Assets** configured in `wrangler.toml` (`name = "presto-wrapped"`, `main = "worker/index.ts"`, `assets.directory = "./dist"`):
 
 1. Build the frontend:
    ```bash
@@ -51,14 +53,14 @@ This project uses `wrangler.toml` (`name = "presto-wrapped"`) and `functions/api
    ```
 2. Deploy with Wrangler:
    ```bash
-   npx wrangler pages deploy dist
+   npx wrangler deploy
    ```
 
-Or connect the repository in the Cloudflare Pages dashboard with:
+Or connect the GitHub repository in **Cloudflare Workers Builds** with:
 - **Build command:** `npm run build`
-- **Build output directory:** `dist`
+- **Deploy command:** `npx wrangler deploy`
 
-Cloudflare automatically compiles `functions/api/sync.ts` and `functions/api/health.ts` alongside the static bundle.
+Cloudflare bundles `worker/index.ts` (serving `/api/health` and `/api/sync`) alongside the static frontend bundle in `dist/`.
 
 ---
 
