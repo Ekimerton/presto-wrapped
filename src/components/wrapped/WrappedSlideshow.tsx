@@ -481,7 +481,7 @@ export function WrappedSlideshow({
                 Transit Mode Breakdown
               </h2>
               <p className="text-xs text-muted-foreground sm:text-sm">
-                Subway, Bus, Streetcar, GO Train, and UP Express
+                Taps across Subway, Bus, Streetcar, GO Train, and UP Express
               </p>
             </div>
 
@@ -863,7 +863,9 @@ export function WrappedSlideshow({
         );
 
       case 'finale': {
-        const topMode = [...visibleModes].sort((a, b) => b.taps - a.taps)[0];
+        const topMode = [...visibleModes]
+          .filter((m) => m.taps > 0)
+          .sort((a, b) => b.taps - a.taps)[0];
         return (
           <div className="mx-auto flex w-full max-w-3xl flex-col justify-center gap-5 py-2">
             <div className="flex flex-col gap-1">

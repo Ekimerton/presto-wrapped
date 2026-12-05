@@ -112,7 +112,7 @@ export function ModeBreakdownChart({
             <YAxis
               dataKey="label"
               type="category"
-              width={86}
+              width={92}
               tickLine={false}
               axisLine={false}
               fontSize={12}
@@ -125,7 +125,7 @@ export function ModeBreakdownChart({
                   payload={payload}
                   render={(m) => ({
                     title: m.label,
-                    metric: `${m.taps} ${m.taps === 1 ? 'tap' : 'taps'} (${m.sharePct}%) · ${formatCad(m.spentCents)}`,
+                    metric: `${m.taps.toLocaleString('en-CA')} ${m.taps === 1 ? 'tap' : 'taps'} (${m.sharePct}%)`,
                   })}
                 />
               )}
@@ -164,12 +164,15 @@ export function ModeBreakdownChart({
               <span>{mode.label}</span>
             </div>
             <div className="flex items-center gap-1.5 font-mono text-foreground tabular-nums">
-              <AnimatedNumber
-                value={mode.taps}
-                delay={idx * 0.04}
-                immediate={immediate}
-                replayKey={replayKey}
-              />
+              <span>
+                <AnimatedNumber
+                  value={mode.taps}
+                  delay={idx * 0.04}
+                  immediate={immediate}
+                  replayKey={replayKey}
+                />{' '}
+                {mode.taps === 1 ? 'tap' : 'taps'}
+              </span>
               <span className="text-muted-foreground">
                 (
                 <AnimatedNumber
@@ -181,14 +184,6 @@ export function ModeBreakdownChart({
                 />
                 )
               </span>
-              <span className="text-muted-foreground">·</span>
-              <AnimatedNumber
-                value={mode.spentCents}
-                format="currency-cents"
-                delay={idx * 0.04}
-                immediate={immediate}
-                replayKey={replayKey}
-              />
             </div>
           </div>
         ))}

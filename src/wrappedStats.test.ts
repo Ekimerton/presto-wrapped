@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PrestoEvent } from './types.ts';
 import {
+  classifyTransitMode,
   computeWrappedSummary,
   getAvailableWrappedPeriods,
   getDefaultWrappedPeriod,
@@ -549,5 +550,363 @@ describe('wrappedStats', () => {
     expect(summary.mostExpensiveTrip?.label).toBe(
       'UNION STATION RAIL → EXHIBITION GO',
     );
+  });
+
+  it('accurately classifies real-world TTC subway, streetcar, bus, GO, and unclassified taps', () => {
+    // BAY STATION must not trigger bus bay detection; entrance suffixes & aliases must classify as subway
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-bay',
+          time: localIso(2026, 6, 1, 9, 0),
+          location: 'BAY STATION',
+          tapOnLocation: 'BAY STATION',
+        }),
+      ),
+    ).toBe('subway');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-stgeorge-entrance',
+          time: localIso(2026, 6, 1, 9, 5),
+          location: 'ST GEORGE STATION - NORTH ENTRANCE',
+          tapOnLocation: 'ST GEORGE STATION - NORTH ENTRANCE',
+        }),
+      ),
+    ).toBe('subway');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-bloor',
+          time: localIso(2026, 6, 1, 9, 10),
+          location: 'BLOOR STATION',
+          tapOnLocation: 'BLOOR STATION',
+        }),
+      ),
+    ).toBe('subway');
+
+    // Streetcar branch letters & night routes
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-504a',
+          time: localIso(2026, 6, 1, 10, 0),
+          location: '504A KING - KING ST W AT SPADINA AVE',
+          tapOnLocation: '504A KING - KING ST W AT SPADINA AVE',
+        }),
+      ),
+    ).toBe('streetcar');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-303',
+          time: localIso(2026, 6, 1, 2, 0),
+          route: '303 KINGSTON RD',
+          location: 'KINGSTON RD AT VICTORIA PARK AVE',
+        }),
+      ),
+    ).toBe('streetcar');
+
+    // Replacement buses, street/stop numbers containing 504, Brampton Züm 501, Transitway stations, and bus bays -> bus
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-504-rep-bus',
+          time: localIso(2026, 6, 1, 11, 0),
+          route: '504 KING REPLACEMENT BUS',
+          location: 'KING ST W AT SPADINA AVE',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-501b-bus',
+          time: localIso(2026, 6, 1, 11, 5),
+          location: '501B BUS - QUEEN ST E AT BROADVIEW AVE',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-29-504addr',
+          time: localIso(2026, 6, 1, 11, 10),
+          location: '29 DUFFERIN - 504 Dufferin St',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-504-bloor',
+          time: localIso(2026, 6, 1, 11, 15),
+          location: '504 Bloor St W',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-stop-504',
+          time: localIso(2026, 6, 1, 11, 20),
+          location: 'King St W Stop # 504',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-zum-501',
+          time: localIso(2026, 6, 1, 11, 25),
+          agency: 'Brampton Transit',
+          route: '501 Züm Queen',
+          location: 'Bramalea Terminal',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-renforth',
+          time: localIso(2026, 6, 1, 11, 30),
+          location: 'Renforth Station',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-bathurst-bay',
+          time: localIso(2026, 6, 1, 11, 35),
+          location: 'BATHURST STATION BUS BAY',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-kipling-bay4',
+          time: localIso(2026, 6, 1, 11, 40),
+          location: 'KIPLING STATION BAY 4',
+        }),
+      ),
+    ).toBe('bus');
+
+    // Synthetic Stop #<id> with no route or mode clue -> other
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-synthetic-stop',
+          time: localIso(2026, 6, 1, 12, 0),
+          location: 'Toronto Transit Commission',
+          rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+        }),
+      ),
+    ).toBe('other');
+
+    // Ambiguous numeric rawDetails do not override clear subway or GO train stops
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-raw-0-subway',
+          time: localIso(2026, 6, 1, 12, 5),
+          location: 'ST GEORGE STATION',
+          rawDetails: { mode: '0' },
+        }),
+      ),
+    ).toBe('subway');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-raw-2-go-train',
+          time: localIso(2026, 6, 1, 12, 10),
+          agency: 'GO Transit',
+          location: 'UNION STATION RAIL',
+          rawDetails: { serviceType: '2' },
+        }),
+      ),
+    ).toBe('go-train');
+
+    // GO Bus vs GO Train stops
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-sq1',
+          time: localIso(2026, 6, 1, 13, 0),
+          agency: 'GO Transit',
+          location: 'Square One GO',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-intersection',
+          time: localIso(2026, 6, 1, 13, 5),
+          agency: 'GO Transit',
+          location: 'Hurontario St @ Burnhamthorpe Rd',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-mcmaster',
+          time: localIso(2026, 6, 1, 13, 10),
+          agency: 'GO Transit',
+          location: 'McMaster University',
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-hamilton',
+          time: localIso(2026, 6, 1, 13, 15),
+          agency: 'GO Transit',
+          location: 'Hamilton GO Centre',
+        }),
+      ),
+    ).toBe('go-train');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-dixie',
+          time: localIso(2026, 6, 1, 13, 20),
+          agency: 'GO Transit',
+          location: 'Dixie GO',
+        }),
+      ),
+    ).toBe('go-train');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-meadowvale',
+          time: localIso(2026, 6, 1, 13, 25),
+          agency: 'GO Transit',
+          location: 'Meadowvale GO',
+        }),
+      ),
+    ).toBe('go-train');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'm-go-guildwood',
+          time: localIso(2026, 6, 1, 13, 30),
+          agency: 'GO Transit',
+          location: 'Guildwood GO Station Rail',
+        }),
+      ),
+    ).toBe('go-train');
+  });
+
+  it('counts all taps including $0.00 transfers, cleans <ROUTE> - <STOP>, and sorts modeBreakdown purely by taps', () => {
+    const events: PrestoEvent[] = [
+      // 3 free $0.00 bus transfers ($0 spent) -> must rank #1 above 2-tap modes
+      makeEvent({
+        id: 'bus-xfer-1',
+        time: localIso(2026, 7, 1, 8, 10),
+        category: 'transfer',
+        type: 'Free Transfer',
+        location: '29 DUFFERIN - Dufferin St at Queen St W',
+        amountCents: 0,
+      }),
+      makeEvent({
+        id: 'bus-xfer-2',
+        time: localIso(2026, 7, 2, 8, 10),
+        category: 'transfer',
+        type: 'Free Transfer',
+        location: '7 BATHURST - Bathurst St at College St',
+        amountCents: 0,
+      }),
+      makeEvent({
+        id: 'bus-xfer-3',
+        time: localIso(2026, 7, 3, 8, 10),
+        agency: 'York Region Transit',
+        category: 'transfer',
+        type: 'Free Transfer',
+        location: 'ESNA PARK DR STOP # 1319',
+        amountCents: 0,
+      }),
+      // 2 expensive UP Express taps ($18.50 spent) -> tied on taps with subway below
+      makeEvent({
+        id: 'upx-1',
+        time: localIso(2026, 7, 4, 10, 0),
+        agency: 'UP Express',
+        route: 'UP Express',
+        location: 'UNION STATION → PEARSON TERMINAL 1',
+        amountCents: 925,
+      }),
+      makeEvent({
+        id: 'upx-2',
+        time: localIso(2026, 7, 5, 10, 0),
+        agency: 'UP Express',
+        route: 'UP Express',
+        location: 'PEARSON TERMINAL 1 → UNION STATION',
+        amountCents: 925,
+      }),
+      // 2 subway taps ($6.60 spent), including BAY STATION & BLOOR STATION
+      makeEvent({
+        id: 'sub-bay',
+        time: localIso(2026, 7, 6, 9, 0),
+        location: 'BAY STATION',
+        tapOnLocation: 'BAY STATION',
+        amountCents: 330,
+      }),
+      makeEvent({
+        id: 'sub-bloor',
+        time: localIso(2026, 7, 7, 9, 0),
+        location: 'BLOOR STATION',
+        tapOnLocation: 'BLOOR STATION',
+        amountCents: 330,
+      }),
+      // 1 streetcar tap where tapOnLocation retained `<ROUTE> - <STOP>` prefix
+      makeEvent({
+        id: 'sc-504a',
+        time: localIso(2026, 7, 8, 12, 0),
+        location: '504A KING - KING ST W AT SPADINA AVE',
+        tapOnLocation: '504A KING - KING ST W AT SPADINA AVE',
+        amountCents: 330,
+      }),
+      // 1 unclassified fallback stop -> labeled 'Other'
+      makeEvent({
+        id: 'other-1',
+        time: localIso(2026, 7, 9, 15, 0),
+        location: 'Toronto Transit Commission',
+        rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+        amountCents: 330,
+      }),
+    ];
+
+    const summary = computeWrappedSummary(
+      events,
+      'year:2026',
+      new Date(2026, 11, 4, 12, 0),
+    );
+
+    expect(summary.totalTaps).toBe(9);
+    expect(
+      summary.modeBreakdown.reduce((sum, item) => sum + item.taps, 0),
+    ).toBe(summary.totalTaps);
+
+    // Ranked purely by taps, preserving canonical order (subway before up-express) on 2-tap tie
+    expect(
+      summary.modeBreakdown.map((m) => [m.id, m.taps, m.label]),
+    ).toEqual([
+      ['bus', 3, 'Bus'],
+      ['subway', 2, 'Subway'],
+      ['up-express', 2, 'UP Express'],
+      ['streetcar', 1, 'Streetcar'],
+      ['other', 1, 'Other'],
+      ['go-train', 0, 'GO Train'],
+    ]);
+
+    expect(summary.topSubwayStations.map((s) => s.label)).toEqual(
+      expect.arrayContaining(['BAY STATION', 'BLOOR STATION']),
+    );
+    expect(summary.mostRiddenSubwayLine?.label).toBe('Line 2 Bloor-Danforth');
+    expect(summary.topStreetcarRoutes[0].label).toBe('504A KING');
+    expect(summary.topStreetcarStops[0].label).toBe('KING ST W AT SPADINA AVE');
   });
 });
