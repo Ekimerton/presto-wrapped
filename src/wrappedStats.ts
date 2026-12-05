@@ -1,0 +1,1568 @@
+import type { PrestoEvent } from './types.ts';
+
+export type WrappedPeriod = 'last-12m' | 'all' | `year:${number}`;
+
+export type TransitModeId =
+  | 'subway'
+  | 'bus'
+  | 'streetcar'
+  | 'go-train'
+  | 'up-express'
+  | 'other';
+
+export interface WrappedPeriodOption {
+  id: WrappedPeriod;
+  label: string;
+  tripCount: number;
+}
+
+export interface RankedStatItem {
+  label: string;
+  sublabel?: string;
+  count: number;
+  spentCents: number;
+  sharePct: number;
+}
+
+export interface ModeBreakdownItem {
+  id: TransitModeId;
+  label: string;
+  taps: number;
+  spentCents: number;
+  sharePct: number;
+}
+
+export interface MonthBucket {
+  key: string;
+  label: string;
+  trips: number;
+  taps: number;
+  spentCents: number;
+}
+
+export interface WeekdayBucket {
+  dayIndex: number;
+  label: string;
+  trips: number;
+}
+
+export interface TimeOfDayBucket {
+  id: 'early-day' | 'mid-day' | 'evening' | 'late';
+  label: string;
+  range: string;
+  taps: number;
+  sharePct: number;
+}
+
+export interface CommuterPersona {
+  title: string;
+  summary: string;
+}
+
+export interface WrappedSummary {
+  period: WrappedPeriod;
+  periodLabel: string;
+  dateRangeLabel: string | null;
+  totalTrips: number;
+  totalTaps: number;
+  activeDays: number;
+  totalSpentCents: number;
+  avgTripCents: number;
+  avgTapCents: number;
+  totalLoadedCents: number;
+  loadCount: number;
+  freeTransferCount: number;
+  freeTransferPct: number;
+  estimatedTransferSavingsCents: number;
+  uniqueStopsCount: number;
+  persona: CommuterPersona;
+  modeBreakdown: ModeBreakdownItem[];
+  topSubwayStations: RankedStatItem[];
+  mostRiddenSubwayLine: RankedStatItem | null;
+  topBusRoutes: RankedStatItem[];
+  topBusStops: RankedStatItem[];
+  topStreetcarRoutes: RankedStatItem[];
+  topStreetcarStops: RankedStatItem[];
+  topTrips: RankedStatItem[];
+  topAgencies: RankedStatItem[];
+  topRoutes: RankedStatItem[];
+  monthlyBreakdown: MonthBucket[];
+  busiestMonth: MonthBucket | null;
+  leastPopularMonth: MonthBucket | null;
+  weekdayBreakdown: WeekdayBucket[];
+  busiestWeekday: WeekdayBucket | null;
+  timeOfDayBuckets: TimeOfDayBucket[];
+  avgTimeOfDayLabel: string | null;
+  peakHourLabel: string | null;
+  peakHourTrips: number;
+  longestStreak: { days: number; startDate: string; endDate: string } | null;
+  busiestDay: { date: string; trips: number; taps: number; spentCents: number } | null;
+  mostExpensiveTrip: {
+    label: string;
+    agency: string;
+    spentCents: number;
+    date: string;
+  } | null;
+  earliestTap: { timeLabel: string; date: string; label: string } | null;
+  latestTap: { timeLabel: string; date: string; label: string } | null;
+}
+
+interface GroupedTrip {
+  cardId: string;
+  agency: string;
+  route: string | null;
+  label: string;
+  onStop: string | null;
+  offStop: string | null;
+  isSpecificLabel: boolean;
+  startTs: number;
+  startDate: Date;
+  dayKey: string;
+  monthKey: string;
+  spentCents: number;
+  taps: number;
+}
+
+const TTC_ADULT_FARE_BENCHMARK_CENTS = 330;
+const THREE_HOURS_MS = 3 * 3_600_000;
+const ONE_DAY_MS = 86_400_000;
+
+const GENERIC_STOP_LABELS = new Set([
+  'presto',
+  'presto load',
+  'presto system',
+  'usage',
+  'load',
+  'fare payment',
+  'transit usage',
+  'card load',
+  'transfer',
+  'free transfer',
+  'tap on',
+  'tap off',
+  'tap',
+  'unknown',
+  'n/a',
+  'none',
+]);
+
+const LINE_1 = 'Line 1 Yonge-University';
+const LINE_2 = 'Line 2 Bloor-Danforth';
+const LINE_4 = 'Line 4 Sheppard';
+
+const TTC_SUBWAY_STATION_LINES: Record<string, string[]> = {
+  // Line 1 Yonge-University
+  FINCH: [LINE_1],
+  'NORTH YORK CENTRE': [LINE_1],
+  'NORTH YORK CTR': [LINE_1],
+  'SHEPPARD-YONGE': [LINE_1, LINE_4],
+  'SHEPPARD YONGE': [LINE_1, LINE_4],
+  'YONGE SHEPPARD': [LINE_1, LINE_4],
+  'YORK MILLS': [LINE_1],
+  LAWRENCE: [LINE_1],
+  EGLINTON: [LINE_1],
+  DAVISVILLE: [LINE_1],
+  'ST CLAIR': [LINE_1],
+  SUMMERHILL: [LINE_1],
+  ROSEDALE: [LINE_1],
+  'BLOOR-YONGE': [LINE_1, LINE_2],
+  'BLOOR YONGE': [LINE_1, LINE_2],
+  'YONGE BLOOR': [LINE_1, LINE_2],
+  WELLESLEY: [LINE_1],
+  COLLEGE: [LINE_1],
+  TMU: [LINE_1],
+  DUNDAS: [LINE_1],
+  QUEEN: [LINE_1],
+  KING: [LINE_1],
+  UNION: [LINE_1],
+  'ST ANDREW': [LINE_1],
+  OSGOODE: [LINE_1],
+  'ST PATRICK': [LINE_1],
+  'QUEENS PARK': [LINE_1],
+  MUSEUM: [LINE_1],
+  'ST GEORGE': [LINE_1, LINE_2],
+  SPADINA: [LINE_1, LINE_2],
+  DUPONT: [LINE_1],
+  'ST CLAIR WEST': [LINE_1],
+  'ST CLAIR W': [LINE_1],
+  CEDARVALE: [LINE_1],
+  'EGLINTON WEST': [LINE_1],
+  'EGLINTON W': [LINE_1],
+  GLENCAIRN: [LINE_1],
+  'LAWRENCE WEST': [LINE_1],
+  'LAWRENCE W': [LINE_1],
+  YORKDALE: [LINE_1],
+  WILSON: [LINE_1],
+  'SHEPPARD WEST': [LINE_1],
+  'SHEPPARD W': [LINE_1],
+  'DOWNSVIEW PARK': [LINE_1],
+  'FINCH WEST': [LINE_1],
+  'FINCH W': [LINE_1],
+  'YORK UNIVERSITY': [LINE_1],
+  'PIONEER VILLAGE': [LINE_1],
+  'HIGHWAY 407': [LINE_1],
+  VMC: [LINE_1],
+  'VAUGHAN METROPOLITAN CENTRE': [LINE_1],
+  // Line 2 Bloor-Danforth
+  KIPLING: [LINE_2],
+  ISLINGTON: [LINE_2],
+  'ROYAL YORK': [LINE_2],
+  'OLD MILL': [LINE_2],
+  JANE: [LINE_2],
+  RUNNYMEDE: [LINE_2],
+  'HIGH PARK': [LINE_2],
+  KEELE: [LINE_2],
+  'DUNDAS WEST': [LINE_2],
+  'DUNDAS W': [LINE_2],
+  LANSDOWNE: [LINE_2],
+  DUFFERIN: [LINE_2],
+  OSSINGTON: [LINE_2],
+  CHRISTIE: [LINE_2],
+  BATHURST: [LINE_2],
+  BAY: [LINE_2],
+  SHERBOURNE: [LINE_2],
+  'CASTLE FRANK': [LINE_2],
+  BROADVIEW: [LINE_2],
+  CHESTER: [LINE_2],
+  PAPE: [LINE_2],
+  DONLANDS: [LINE_2],
+  GREENWOOD: [LINE_2],
+  COXWELL: [LINE_2],
+  WOODBINE: [LINE_2],
+  'MAIN STREET': [LINE_2],
+  'MAIN ST': [LINE_2],
+  'VICTORIA PARK': [LINE_2],
+  WARDEN: [LINE_2],
+  KENNEDY: [LINE_2],
+  // Line 4 Sheppard
+  BAYVIEW: [LINE_4],
+  BESSARION: [LINE_4],
+  LESLIE: [LINE_4],
+  'DON MILLS': [LINE_4],
+};
+
+function normalizeSubwayStationKey(name: string): string {
+  return name
+    .toUpperCase()
+    .replace(/['’`.]/g, '')
+    .replace(/\b(?:SUBWAY|STATION|STN|ENTRANCE|NORTH|SOUTH|EAST|WEST)\b/g, (m) =>
+      m === 'NORTH' || m === 'SOUTH' || m === 'EAST' || m === 'WEST' ? m : '',
+    )
+    .replace(/[()/]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isGenericStopText(
+  value: string | null | undefined,
+  agency: string,
+): boolean {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return true;
+  if (/^\d+$/.test(trimmed)) return true;
+  const lower = trimmed.toLowerCase();
+  if (lower === agency.trim().toLowerCase()) return true;
+  return GENERIC_STOP_LABELS.has(lower);
+}
+
+function extractRouteLabel(ev: PrestoEvent): string | null {
+  if (ev.route && ev.route.trim()) {
+    return ev.route.trim();
+  }
+  const m = /^(\d{1,3}[A-Z]?(?:\s+[A-Z0-9.'&/]+)+)\s+-\s+.+$/i.exec(
+    ev.location.trim(),
+  );
+  if (m) {
+    return m[1].trim();
+  }
+  return null;
+}
+
+function extractStopLabel(ev: PrestoEvent): string | null {
+  const on =
+    ev.tapOnLocation && !isGenericStopText(ev.tapOnLocation, ev.agency)
+      ? ev.tapOnLocation.trim()
+      : null;
+  const off =
+    ev.tapOffLocation && !isGenericStopText(ev.tapOffLocation, ev.agency)
+      ? ev.tapOffLocation.trim()
+      : null;
+
+  if (on && off) return `${on} → ${off}`;
+  if (on) return on;
+  if (off) return off;
+
+  if (!isGenericStopText(ev.location, ev.agency)) {
+    const clean = ev.location.trim();
+    const prefixMatch =
+      /^\d{1,3}[A-Z]?(?:\s+[A-Z0-9.'&/]+)+\s+-\s+(.+)$/i.exec(clean);
+    if (prefixMatch && prefixMatch[1].trim()) {
+      return prefixMatch[1].trim();
+    }
+    return clean;
+  }
+
+  const rawLocId =
+    ev.rawDetails?.['deviceInfo.deviceTopology.locationId']?.trim() || '';
+  if (/^\d+$/.test(rawLocId) && Number(rawLocId) > 0) {
+    return `Stop #${rawLocId} (${ev.agency})`;
+  }
+  return null;
+}
+
+function getTapDisplayInfo(ev: PrestoEvent): {
+  label: string;
+  onStop: string | null;
+  offStop: string | null;
+  isSpecific: boolean;
+} {
+  const on =
+    ev.tapOnLocation && !isGenericStopText(ev.tapOnLocation, ev.agency)
+      ? ev.tapOnLocation.trim()
+      : null;
+  const off =
+    ev.tapOffLocation && !isGenericStopText(ev.tapOffLocation, ev.agency)
+      ? ev.tapOffLocation.trim()
+      : null;
+
+  if (on && off) {
+    return { label: `${on} → ${off}`, onStop: on, offStop: off, isSpecific: true };
+  }
+  if (on) {
+    return { label: on, onStop: on, offStop: null, isSpecific: true };
+  }
+  if (off) {
+    return { label: off, onStop: null, offStop: off, isSpecific: true };
+  }
+  if (!isGenericStopText(ev.location, ev.agency)) {
+    const clean = ev.location.trim();
+    return { label: clean, onStop: null, offStop: null, isSpecific: true };
+  }
+
+  const rawLocId =
+    ev.rawDetails?.['deviceInfo.deviceTopology.locationId']?.trim() || '';
+  if (/^\d+$/.test(rawLocId) && Number(rawLocId) > 0) {
+    return {
+      label: `Stop #${rawLocId} (${ev.agency})`,
+      onStop: null,
+      offStop: null,
+      isSpecific: true,
+    };
+  }
+
+  return {
+    label: `${ev.agency} Ride`,
+    onStop: null,
+    offStop: null,
+    isSpecific: false,
+  };
+}
+
+function getRawModeHint(ev: PrestoEvent): string {
+  if (!ev.rawDetails) return '';
+  for (const [k, v] of Object.entries(ev.rawDetails)) {
+    if (/(?:^|\.)(?:mode|transitmode|modeid|vehiclemode|serviceType)$/i.test(k)) {
+      return v.trim();
+    }
+  }
+  return '';
+}
+
+const TTC_STREETCAR_NUMBER_RE =
+  /\b(?:501|503|504|505|506|507|508|509|510|511|512|301|304|306|310)\b/;
+const TTC_STREETCAR_CORRIDOR_RE =
+  /\b(?:queen|king|carlton|dundas|spadina|bathurst|st\.?\s*clair|harbourfront|kingston|college|lake\s*shore)\b/i;
+
+export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
+  const agencyLower = ev.agency.toLowerCase();
+  const routeLabel = extractRouteLabel(ev) || '';
+  const stopLabel = extractStopLabel(ev) || '';
+  const locText = `${ev.route ?? ''} ${ev.location} ${ev.tapOnLocation ?? ''} ${ev.tapOffLocation ?? ''}`;
+  const rawMode = getRawModeHint(ev);
+
+  // 1. UP Express
+  if (agencyLower.includes('up express') || /\bup\s+express\b/i.test(routeLabel)) {
+    return 'up-express';
+  }
+
+  // 2. GO Transit (Train vs Bus)
+  if (agencyLower.includes('go transit')) {
+    const isBus =
+      (/\bbus\b|terminal/i.test(locText) && !/\brail\b|\btrain\b/i.test(locText)) ||
+      /^\d{1,3}[A-Z]?\b/i.test(routeLabel) ||
+      rawMode === '2' ||
+      /\bbus\b/i.test(rawMode);
+    return isBus ? 'bus' : 'go-train';
+  }
+
+  const isTtc =
+    agencyLower.includes('toronto transit') || agencyLower === 'ttc';
+
+  // 3. Streetcar
+  if (
+    /\bstreetcar\b|\btram\b/i.test(`${locText} ${rawMode}`) ||
+    (TTC_STREETCAR_NUMBER_RE.test(`${routeLabel} ${ev.location}`) &&
+      (isTtc || TTC_STREETCAR_CORRIDOR_RE.test(`${routeLabel} ${ev.location}`)))
+  ) {
+    return 'streetcar';
+  }
+
+  // 4. Regional bus agencies
+  if (
+    /york|yrt|miway|mississauga|brampton|durham|hamilton|hsr|oakville|burlington|oc transpo|\bsto\b/i.test(
+      agencyLower,
+    )
+  ) {
+    return 'bus';
+  }
+
+  // 5. Explicit bus route or mode before subway station-name check
+  if (
+    /^\d{1,3}[A-Z]?\b/i.test(routeLabel) ||
+    rawMode === '2' ||
+    rawMode === '0' ||
+    /\bbus\b|wheel-trans/i.test(`${rawMode} ${routeLabel}`) ||
+    /\bbus\b|\bterminal\b|\bbay\b|\bplatform\b/i.test(stopLabel)
+  ) {
+    return 'bus';
+  }
+
+  // 6. Subway
+  const stopCandidates = stopLabel.split('→').map((s) => normalizeSubwayStationKey(s));
+  const matchesKnownStation = stopCandidates.some(
+    (key) => Boolean(key) && key in TTC_SUBWAY_STATION_LINES,
+  );
+  if (
+    /\b(?:line\s*[12456]|subway|yonge[\s-]*university|bloor[\s-]*danforth|sheppard\s+line)\b/i.test(
+      `${routeLabel} ${locText}`,
+    ) ||
+    rawMode === '1' ||
+    /^subway$/i.test(rawMode) ||
+    matchesKnownStation ||
+    (isTtc &&
+      /\bstation\b/i.test(stopLabel) &&
+      !/\bbus\b|\bterminal\b|\bgo\b|\bbay\b/i.test(stopLabel))
+  ) {
+    return 'subway';
+  }
+
+  // 7. Remaining bus surface-stop clues
+  if (
+    /stop\s*#|express|\bat\b|\//i.test(stopLabel) ||
+    (isTtc && stopLabel !== null && stopLabel.length > 0 && !/^Stop #\d+/i.test(stopLabel))
+  ) {
+    return 'bus';
+  }
+
+  return 'other';
+}
+
+function inferSubwayLines(ev: PrestoEvent): string[] {
+  const routeText = `${ev.route ?? ''} ${ev.location}`;
+  const numMatch = /\bline\s*([12456])\b/i.exec(routeText);
+  if (numMatch) {
+    const n = numMatch[1];
+    if (n === '1') return [LINE_1];
+    if (n === '2') return [LINE_2];
+    if (n === '4') return [LINE_4];
+    if (n === '5') return ['Line 5 Eglinton'];
+    if (n === '6') return ['Line 6 Finch West'];
+  }
+  if (/yonge[\s-]*university/i.test(routeText)) return [LINE_1];
+  if (/bloor[\s-]*danforth/i.test(routeText)) return [LINE_2];
+  if (/sheppard\s+line/i.test(routeText)) return [LINE_4];
+
+  const stopLabel = extractStopLabel(ev);
+  if (stopLabel) {
+    for (const part of stopLabel.split('→')) {
+      const key = normalizeSubwayStationKey(part);
+      if (key in TTC_SUBWAY_STATION_LINES) {
+        return TTC_SUBWAY_STATION_LINES[key];
+      }
+    }
+  }
+  return [];
+}
+
+function toLocalDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function toLocalMonthKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function parseDayKeyToUtcMs(dayKey: string): number {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+function formatDateFromDayKey(dayKey: string): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const local = new Date(y, m - 1, d);
+  return new Intl.DateTimeFormat('en-CA', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(local);
+}
+
+function formatMonthLabel(monthKey: string, singleYear: boolean): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const date = new Date(y, m - 1, 1);
+  return new Intl.DateTimeFormat('en-CA', {
+    month: 'short',
+    ...(singleYear ? {} : { year: 'numeric' }),
+  }).format(date);
+}
+
+function formatTapTime(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+}
+
+function formatHourRangeLabel(hour: number): string {
+  const fmt = (h: number) => {
+    const wrapped = ((h % 24) + 24) % 24;
+    const h12 = wrapped % 12 === 0 ? 12 : wrapped % 12;
+    return `${h12} ${wrapped < 12 ? 'AM' : 'PM'}`;
+  };
+  return `${fmt(hour)}–${fmt(hour + 1)}`;
+}
+
+function computeAverageTimeOfDayLabel(dates: Date[]): string | null {
+  if (dates.length === 0) return null;
+
+  let sinSum = 0;
+  let cosSum = 0;
+  let wrappedSum = 0;
+
+  for (const d of dates) {
+    const h = d.getHours();
+    const m = d.getMinutes();
+    const mins = h * 60 + m;
+    const theta = (mins / 1440) * 2 * Math.PI;
+    sinSum += Math.sin(theta);
+    cosSum += Math.cos(theta);
+    wrappedSum += (h < 4 ? h + 24 : h) * 60 + m;
+  }
+
+  const resultant = Math.hypot(sinSum, cosSum) / dates.length;
+  let avgMins: number;
+  if (resultant >= 0.05) {
+    let angle = Math.atan2(sinSum, cosSum);
+    if (angle < 0) angle += 2 * Math.PI;
+    avgMins = Math.round((angle / (2 * Math.PI)) * 1440) % 1440;
+  } else {
+    avgMins = Math.round(wrappedSum / dates.length) % 1440;
+  }
+
+  const refDate = new Date(2000, 0, 1, Math.floor(avgMins / 60), avgMins % 60);
+  return formatTapTime(refDate);
+}
+
+function matchesPeriod(
+  ev: PrestoEvent,
+  period: WrappedPeriod,
+  nowMs: number,
+): boolean {
+  const ts = Date.parse(ev.time);
+  if (!Number.isFinite(ts)) return false;
+
+  if (period === 'all') return true;
+  if (period === 'last-12m') {
+    const startMs = nowMs - 365 * ONE_DAY_MS;
+    return ts >= startMs && ts <= nowMs;
+  }
+  if (period.startsWith('year:')) {
+    const targetYear = Number(period.slice(5));
+    return new Date(ts).getFullYear() === targetYear;
+  }
+  return true;
+}
+
+function formatPeriodLabel(period: WrappedPeriod): string {
+  if (period === 'last-12m') return 'Past 12 Months';
+  if (period === 'all') return 'All Time';
+  return `${period.slice(5)} Year in Review`;
+}
+
+function groupIntoTrips(usagesAsc: PrestoEvent[]): {
+  trips: GroupedTrip[];
+  transfers: PrestoEvent[];
+  freeTransferCount: number;
+  transferSpentCents: number;
+} {
+  const trips: GroupedTrip[] = [];
+  const transfers: PrestoEvent[] = [];
+  let freeTransferCount = 0;
+  let transferSpentCents = 0;
+
+  const unpairedTapOn = new Map<string, number>();
+
+  for (const ev of usagesAsc) {
+    const ts = Date.parse(ev.time);
+    if (!Number.isFinite(ts)) continue;
+    const date = new Date(ts);
+    const info = getTapDisplayInfo(ev);
+
+    if (ev.category === 'transfer') {
+      transfers.push(ev);
+      const amt = ev.amountCents ?? 0;
+      if (amt <= 0) {
+        freeTransferCount += 1;
+      } else {
+        transferSpentCents += amt;
+      }
+      continue;
+    }
+
+    const pairKey = `${ev.cardId}|${ev.agency}`;
+    if (ev.tapPhase === 'tap-off') {
+      const prevIdx = unpairedTapOn.get(pairKey);
+      if (prevIdx !== undefined) {
+        const prevTrip = trips[prevIdx];
+        if (ts - prevTrip.startTs <= THREE_HOURS_MS) {
+          unpairedTapOn.delete(pairKey);
+          const offCents = ev.amountCents ?? 0;
+          prevTrip.spentCents = Math.max(0, prevTrip.spentCents + offCents);
+          prevTrip.taps += 1;
+          prevTrip.route = prevTrip.route || extractRouteLabel(ev);
+
+          const onName =
+            prevTrip.onStop || (prevTrip.isSpecificLabel ? prevTrip.label : null);
+          const offName = info.offStop || (info.isSpecific ? info.label : null);
+          if (onName && offName) {
+            prevTrip.label = `${onName} → ${offName}`;
+            prevTrip.onStop = onName;
+            prevTrip.offStop = offName;
+            prevTrip.isSpecificLabel = true;
+          } else if (offName && !prevTrip.isSpecificLabel) {
+            prevTrip.label = offName;
+            prevTrip.offStop = offName;
+            prevTrip.isSpecificLabel = true;
+          }
+          continue;
+        }
+      }
+    }
+
+    const tripIndex = trips.length;
+    trips.push({
+      cardId: ev.cardId,
+      agency: ev.agency,
+      route: extractRouteLabel(ev),
+      label: info.label,
+      onStop: info.onStop,
+      offStop: info.offStop,
+      isSpecificLabel: info.isSpecific,
+      startTs: ts,
+      startDate: date,
+      dayKey: toLocalDayKey(date),
+      monthKey: toLocalMonthKey(date),
+      spentCents: Math.max(0, ev.amountCents ?? 0),
+      taps: 1,
+    });
+
+    if (ev.tapPhase === 'tap-on') {
+      unpairedTapOn.set(pairKey, tripIndex);
+    }
+  }
+
+  return { trips, transfers, freeTransferCount, transferSpentCents };
+}
+
+export function getAvailableWrappedPeriods(
+  events: PrestoEvent[],
+  now: Date = new Date(),
+): WrappedPeriodOption[] {
+  const nowMs = now.getTime();
+  const usageEvents = events.filter(
+    (e) =>
+      (e.category === 'ride' || e.category === 'transfer') &&
+      Number.isFinite(Date.parse(e.time)),
+  );
+
+  const countForPeriod = (period: WrappedPeriod): number => {
+    const filtered = usageEvents
+      .filter((e) => matchesPeriod(e, period, nowMs))
+      .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+    return groupIntoTrips(filtered).trips.length;
+  };
+
+  const years = Array.from(
+    new Set(usageEvents.map((e) => new Date(Date.parse(e.time)).getFullYear())),
+  ).sort((a, b) => b - a);
+
+  const options: WrappedPeriodOption[] = [
+    {
+      id: 'last-12m',
+      label: 'Past 12 Months',
+      tripCount: countForPeriod('last-12m'),
+    },
+  ];
+
+  for (const year of years) {
+    const id: WrappedPeriod = `year:${year}`;
+    options.push({
+      id,
+      label: String(year),
+      tripCount: countForPeriod(id),
+    });
+  }
+
+  options.push({
+    id: 'all',
+    label: 'All Time',
+    tripCount: countForPeriod('all'),
+  });
+
+  return options;
+}
+
+export function getDefaultWrappedPeriod(
+  events: PrestoEvent[],
+  now: Date = new Date(),
+): WrappedPeriod {
+  const nowMs = now.getTime();
+  const usageEvents = events.filter(
+    (e) =>
+      (e.category === 'ride' || e.category === 'transfer') &&
+      Number.isFinite(Date.parse(e.time)),
+  );
+
+  const thisYear = now.getFullYear();
+  const lastYear = thisYear - 1;
+
+  const hasThisYear = usageEvents.some((e) =>
+    matchesPeriod(e, `year:${thisYear}`, nowMs),
+  );
+  if (now.getMonth() >= 10 && hasThisYear) {
+    return `year:${thisYear}`;
+  }
+
+  const hasLastYear = usageEvents.some((e) =>
+    matchesPeriod(e, `year:${lastYear}`, nowMs),
+  );
+  if (hasLastYear) {
+    return `year:${lastYear}`;
+  }
+
+  const hasLast12m = usageEvents.some((e) =>
+    matchesPeriod(e, 'last-12m', nowMs),
+  );
+  if (hasLast12m) {
+    return 'last-12m';
+  }
+
+  return 'all';
+}
+
+function buildPersona(params: {
+  totalTrips: number;
+  totalTaps: number;
+  topAgencies: RankedStatItem[];
+  trips: GroupedTrip[];
+  freeTransferCount: number;
+  nightTaps: number;
+  weekendTrips: number;
+  earlyMorningTaps: number;
+}): CommuterPersona {
+  const {
+    totalTrips,
+    totalTaps,
+    topAgencies,
+    trips,
+    freeTransferCount,
+    nightTaps,
+    weekendTrips,
+    earlyMorningTaps,
+  } = params;
+
+  if (totalTaps === 0) {
+    return {
+      title: 'Ready to Ride',
+      summary: 'No transit taps recorded in this window yet.',
+    };
+  }
+
+  if (topAgencies.length >= 3) {
+    return {
+      title: 'Regional Connector',
+      summary: `You rode across ${topAgencies.length} different transit systems (${topAgencies
+        .slice(0, 3)
+        .map((a) => a.label)
+        .join(', ')}).`,
+    };
+  }
+
+  const railTrips = trips.filter(
+    (t) => t.agency === 'GO Transit' || t.agency === 'UP Express',
+  ).length;
+  if (totalTrips > 0 && railTrips / totalTrips >= 0.35) {
+    return {
+      title: 'Rail Regular',
+      summary: `${Math.round((railTrips / totalTrips) * 100)}% of your trips were on regional rail (GO Transit or UP Express).`,
+    };
+  }
+
+  if (nightTaps / totalTaps >= 0.25) {
+    return {
+      title: 'Night Owl Rider',
+      summary: `${Math.round((nightTaps / totalTaps) * 100)}% of your taps happened after 9 PM or before 5 AM.`,
+    };
+  }
+
+  if (totalTrips > 0 && weekendTrips / totalTrips >= 0.4) {
+    return {
+      title: 'Weekend Explorer',
+      summary: `${Math.round((weekendTrips / totalTrips) * 100)}% of your rides happened on Saturdays and Sundays.`,
+    };
+  }
+
+  if (earlyMorningTaps / totalTaps >= 0.35) {
+    return {
+      title: 'Early Bird Commuter',
+      summary: `${Math.round((earlyMorningTaps / totalTaps) * 100)}% of your taps happened between 5 AM and 9 AM.`,
+    };
+  }
+
+  if (freeTransferCount / totalTaps >= 0.2) {
+    return {
+      title: 'Transfer Tactician',
+      summary: `Free transfers made up ${Math.round((freeTransferCount / totalTaps) * 100)}% of your taps.`,
+    };
+  }
+
+  return {
+    title: 'City Hopper',
+    summary: `Steady everyday riding anchored by ${topAgencies[0]?.label || 'PRESTO transit'}.`,
+  };
+}
+
+function buildRankedItems(
+  items: Array<{ key: string; label: string; sublabel?: string; spentCents: number }>,
+  denominator: number,
+  limit?: number,
+): RankedStatItem[] {
+  const map = new Map<
+    string,
+    { label: string; sublabel?: string; count: number; spentCents: number }
+  >();
+  for (const item of items) {
+    const existing = map.get(item.key);
+    if (existing) {
+      existing.count += 1;
+      existing.spentCents += item.spentCents;
+    } else {
+      map.set(item.key, {
+        label: item.label,
+        ...(item.sublabel ? { sublabel: item.sublabel } : {}),
+        count: 1,
+        spentCents: item.spentCents,
+      });
+    }
+  }
+  const sorted = Array.from(map.values())
+    .sort((a, b) => b.count - a.count || b.spentCents - a.spentCents)
+    .map((entry) => ({
+      ...entry,
+      sharePct:
+        denominator > 0 ? Math.round((entry.count / denominator) * 100) : 0,
+    }));
+  return limit !== undefined ? sorted.slice(0, limit) : sorted;
+}
+
+export function computeWrappedSummary(
+  events: PrestoEvent[],
+  period: WrappedPeriod,
+  now: Date = new Date(),
+): WrappedSummary {
+  const nowMs = now.getTime();
+  const periodEvents = events.filter((ev) => matchesPeriod(ev, period, nowMs));
+
+  const loads = periodEvents.filter((e) => e.category === 'load');
+  const totalLoadedCents = loads.reduce(
+    (sum, e) => sum + Math.max(0, e.amountCents ?? 0),
+    0,
+  );
+  const loadCount = loads.length;
+
+  const usagesAsc = periodEvents
+    .filter((e) => e.category === 'ride' || e.category === 'transfer')
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+
+  const totalTaps = usagesAsc.length;
+  const { trips, transfers, freeTransferCount, transferSpentCents } =
+    groupIntoTrips(usagesAsc);
+
+  const totalTrips = trips.length;
+  const totalSpentCents =
+    trips.reduce((sum, t) => sum + t.spentCents, 0) + transferSpentCents;
+  const avgTripCents =
+    totalTrips > 0 ? Math.round(totalSpentCents / totalTrips) : 0;
+  const avgTapCents =
+    totalTaps > 0 ? Math.round(totalSpentCents / totalTaps) : 0;
+  const freeTransferPct =
+    totalTaps > 0 ? Math.round((freeTransferCount / totalTaps) * 1000) / 10 : 0;
+  const estimatedTransferSavingsCents =
+    freeTransferCount * TTC_ADULT_FARE_BENCHMARK_CENTS;
+
+  const dateRangeLabel =
+    usagesAsc.length > 0
+      ? `${formatDateFromDayKey(
+          toLocalDayKey(new Date(Date.parse(usagesAsc[0].time))),
+        )} – ${formatDateFromDayKey(
+          toLocalDayKey(
+            new Date(Date.parse(usagesAsc[usagesAsc.length - 1].time)),
+          ),
+        )}`
+      : null;
+
+  // Mode breakdown & per-mode taps across ALL usages (rides + transfers)
+  const modeTotals: Record<TransitModeId, { taps: number; spentCents: number }> = {
+    subway: { taps: 0, spentCents: 0 },
+    bus: { taps: 0, spentCents: 0 },
+    streetcar: { taps: 0, spentCents: 0 },
+    'go-train': { taps: 0, spentCents: 0 },
+    'up-express': { taps: 0, spentCents: 0 },
+    other: { taps: 0, spentCents: 0 },
+  };
+
+  const subwayStopItems: Array<{
+    key: string;
+    label: string;
+    sublabel?: string;
+    spentCents: number;
+  }> = [];
+  const busRouteItems: Array<{
+    key: string;
+    label: string;
+    sublabel?: string;
+    spentCents: number;
+  }> = [];
+  const busStopItems: Array<{
+    key: string;
+    label: string;
+    sublabel?: string;
+    spentCents: number;
+  }> = [];
+  const streetcarRouteItems: Array<{
+    key: string;
+    label: string;
+    sublabel?: string;
+    spentCents: number;
+  }> = [];
+  const streetcarStopItems: Array<{
+    key: string;
+    label: string;
+    sublabel?: string;
+    spentCents: number;
+  }> = [];
+  const subwayLineWeights = new Map<
+    string,
+    { weight: number; spentCents: number }
+  >();
+  let totalSubwayLineWeight = 0;
+
+  const stopSet = new Set<string>();
+
+  for (const ev of usagesAsc) {
+    const mode = classifyTransitMode(ev);
+    const spent = Math.max(0, ev.amountCents ?? 0);
+    modeTotals[mode].taps += 1;
+    modeTotals[mode].spentCents += spent;
+
+    const stopLabel = extractStopLabel(ev);
+    const routeLabel = extractRouteLabel(ev);
+    const info = getTapDisplayInfo(ev);
+
+    if (info.onStop) stopSet.add(info.onStop.toLowerCase());
+    if (info.offStop) stopSet.add(info.offStop.toLowerCase());
+    if (!info.onStop && !info.offStop && stopLabel) {
+      stopSet.add(stopLabel.toLowerCase());
+    }
+
+    if (mode === 'subway') {
+      if (stopLabel) {
+        subwayStopItems.push({
+          key: stopLabel.toLowerCase(),
+          label: stopLabel,
+          sublabel: ev.agency,
+          spentCents: spent,
+        });
+      }
+      const lines = inferSubwayLines(ev);
+      if (lines.length > 0) {
+        const w = 1 / lines.length;
+        const spentShare = spent / lines.length;
+        totalSubwayLineWeight += 1;
+        for (const line of lines) {
+          const prev = subwayLineWeights.get(line) || {
+            weight: 0,
+            spentCents: 0,
+          };
+          prev.weight += w;
+          prev.spentCents += spentShare;
+          subwayLineWeights.set(line, prev);
+        }
+      }
+    } else if (mode === 'bus') {
+      if (routeLabel) {
+        busRouteItems.push({
+          key: `${routeLabel.toLowerCase()}\u0000${ev.agency}`,
+          label: routeLabel,
+          sublabel: ev.agency,
+          spentCents: spent,
+        });
+      }
+      if (stopLabel) {
+        busStopItems.push({
+          key: `${stopLabel.toLowerCase()}\u0000${ev.agency}`,
+          label: stopLabel,
+          sublabel: ev.agency,
+          spentCents: spent,
+        });
+      }
+    } else if (mode === 'streetcar') {
+      if (routeLabel) {
+        streetcarRouteItems.push({
+          key: routeLabel.toLowerCase(),
+          label: routeLabel,
+          sublabel: ev.agency,
+          spentCents: spent,
+        });
+      }
+      if (stopLabel) {
+        streetcarStopItems.push({
+          key: stopLabel.toLowerCase(),
+          label: stopLabel,
+          sublabel: ev.agency,
+          spentCents: spent,
+        });
+      }
+    }
+  }
+
+  const uniqueStopsCount = stopSet.size;
+
+  const coreModeMeta: Array<{ id: TransitModeId; label: string }> = [
+    { id: 'subway', label: 'Subway' },
+    { id: 'bus', label: 'Bus' },
+    { id: 'streetcar', label: 'Streetcar' },
+    { id: 'go-train', label: 'GO Train' },
+    { id: 'up-express', label: 'UP Express' },
+  ];
+
+  const modeBreakdown: ModeBreakdownItem[] = coreModeMeta.map((m) => ({
+    id: m.id,
+    label: m.label,
+    taps: modeTotals[m.id].taps,
+    spentCents: modeTotals[m.id].spentCents,
+    sharePct:
+      totalTaps > 0 ? Math.round((modeTotals[m.id].taps / totalTaps) * 100) : 0,
+  }));
+
+  if (modeTotals.other.taps > 0) {
+    modeBreakdown.push({
+      id: 'other',
+      label: 'Other / Unclassified',
+      taps: modeTotals.other.taps,
+      spentCents: modeTotals.other.spentCents,
+      sharePct:
+        totalTaps > 0
+          ? Math.round((modeTotals.other.taps / totalTaps) * 100)
+          : 0,
+    });
+  }
+
+  modeBreakdown.sort((a, b) => b.taps - a.taps || b.spentCents - a.spentCents);
+
+  const topSubwayStations = buildRankedItems(
+    subwayStopItems,
+    Math.max(1, modeTotals.subway.taps),
+    5,
+  );
+  const topBusRoutes = buildRankedItems(
+    busRouteItems,
+    Math.max(1, modeTotals.bus.taps),
+    5,
+  );
+  const topBusStops = buildRankedItems(
+    busStopItems,
+    Math.max(1, modeTotals.bus.taps),
+    5,
+  );
+  const topStreetcarRoutes = buildRankedItems(
+    streetcarRouteItems,
+    Math.max(1, modeTotals.streetcar.taps),
+    5,
+  );
+  const topStreetcarStops = buildRankedItems(
+    streetcarStopItems,
+    Math.max(1, modeTotals.streetcar.taps),
+    5,
+  );
+
+  let mostRiddenSubwayLine: RankedStatItem | null = null;
+  if (subwayLineWeights.size > 0) {
+    const sortedLines = Array.from(subwayLineWeights.entries()).sort(
+      ([, a], [, b]) => b.weight - a.weight || b.spentCents - a.spentCents,
+    );
+    const [topLineLabel, topLineStats] = sortedLines[0];
+    mostRiddenSubwayLine = {
+      label: topLineLabel,
+      sublabel: 'Toronto Transit Commission',
+      count: Math.max(1, Math.round(topLineStats.weight)),
+      spentCents: Math.round(topLineStats.spentCents),
+      sharePct:
+        totalSubwayLineWeight > 0
+          ? Math.round((topLineStats.weight / totalSubwayLineWeight) * 100)
+          : 0,
+    };
+  }
+
+  const topTrips = buildRankedItems(
+    trips.map((t) => ({
+      key: `${t.label}\u0000${t.agency}`,
+      label: t.label,
+      sublabel: t.agency,
+      spentCents: t.spentCents,
+    })),
+    totalTrips,
+    5,
+  );
+
+  const topAgencies = buildRankedItems(
+    trips.map((t) => ({
+      key: t.agency,
+      label: t.agency,
+      spentCents: t.spentCents,
+    })),
+    totalTrips,
+  );
+
+  const routeMap = new Map<
+    string,
+    { label: string; sublabel: string; count: number; spentCents: number }
+  >();
+  for (const t of trips) {
+    if (!t.route) continue;
+    const key = t.route;
+    const existing = routeMap.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.spentCents += t.spentCents;
+    } else {
+      routeMap.set(key, {
+        label: t.route,
+        sublabel: t.agency,
+        count: 1,
+        spentCents: t.spentCents,
+      });
+    }
+  }
+  const topRoutes: RankedStatItem[] = Array.from(routeMap.values())
+    .sort((a, b) => b.count - a.count || b.spentCents - a.spentCents)
+    .slice(0, 5)
+    .map((entry) => ({
+      label: entry.label,
+      sublabel: entry.sublabel,
+      count: entry.count,
+      spentCents: entry.spentCents,
+      sharePct:
+        totalTrips > 0 ? Math.round((entry.count / totalTrips) * 100) : 0,
+    }));
+
+  // Monthly breakdown across all taps + trips
+  const monthMap = new Map<
+    string,
+    { trips: number; taps: number; spentCents: number }
+  >();
+  for (const t of trips) {
+    const prev = monthMap.get(t.monthKey) || {
+      trips: 0,
+      taps: 0,
+      spentCents: 0,
+    };
+    prev.trips += 1;
+    prev.taps += t.taps;
+    prev.spentCents += t.spentCents;
+    monthMap.set(t.monthKey, prev);
+  }
+  for (const tr of transfers) {
+    const ts = Date.parse(tr.time);
+    if (!Number.isFinite(ts)) continue;
+    const mk = toLocalMonthKey(new Date(ts));
+    const prev = monthMap.get(mk) || { trips: 0, taps: 0, spentCents: 0 };
+    prev.taps += 1;
+    prev.spentCents += Math.max(0, tr.amountCents ?? 0);
+    monthMap.set(mk, prev);
+  }
+  const singleYear = period.startsWith('year:');
+  const monthlyBreakdown: MonthBucket[] = Array.from(monthMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, stats]) => ({
+      key,
+      label: formatMonthLabel(key, singleYear),
+      trips: stats.trips,
+      taps: stats.taps,
+      spentCents: stats.spentCents,
+    }));
+
+  const busiestMonth =
+    monthlyBreakdown.length > 0
+      ? monthlyBreakdown.reduce((best, cur) =>
+          cur.taps > best.taps ||
+          (cur.taps === best.taps && cur.spentCents > best.spentCents) ||
+          (cur.taps === best.taps &&
+            cur.spentCents === best.spentCents &&
+            cur.key > best.key)
+            ? cur
+            : best,
+        )
+      : null;
+
+  const leastPopularMonth =
+    monthlyBreakdown.length >= 2
+      ? monthlyBreakdown.reduce((lowest, cur) =>
+          cur.taps < lowest.taps ||
+          (cur.taps === lowest.taps && cur.spentCents < lowest.spentCents) ||
+          (cur.taps === lowest.taps &&
+            cur.spentCents === lowest.spentCents &&
+            cur.key < lowest.key)
+            ? cur
+            : lowest,
+        )
+      : null;
+
+  // Weekday breakdown (Mon..Sun order)
+  const weekdayCounts = new Map<number, number>();
+  let weekendTrips = 0;
+  for (const t of trips) {
+    const wd = t.startDate.getDay();
+    weekdayCounts.set(wd, (weekdayCounts.get(wd) ?? 0) + 1);
+    if (wd === 0 || wd === 6) weekendTrips += 1;
+  }
+  const weekdayOrder: Array<{ dayIndex: number; label: string }> = [
+    { dayIndex: 1, label: 'Mon' },
+    { dayIndex: 2, label: 'Tue' },
+    { dayIndex: 3, label: 'Wed' },
+    { dayIndex: 4, label: 'Thu' },
+    { dayIndex: 5, label: 'Fri' },
+    { dayIndex: 6, label: 'Sat' },
+    { dayIndex: 0, label: 'Sun' },
+  ];
+  const weekdayBreakdown: WeekdayBucket[] = weekdayOrder.map((d) => ({
+    dayIndex: d.dayIndex,
+    label: d.label,
+    trips: weekdayCounts.get(d.dayIndex) ?? 0,
+  }));
+  const busiestWeekday =
+    totalTrips > 0
+      ? weekdayBreakdown.reduce((best, cur) =>
+          cur.trips > best.trips ? cur : best,
+        )
+      : null;
+
+  // Time-of-day across all taps (Early Day 5-11, Mid Day 11-4, Evening 4-9, Late 9-5)
+  let earlyDayTaps = 0;
+  let earlyMorningTaps = 0;
+  let midDayTaps = 0;
+  let eveningTaps = 0;
+  let lateTaps = 0;
+  const tapDates: Date[] = [];
+  const hourCounts = new Map<number, number>();
+
+  for (const ev of usagesAsc) {
+    const ts = Date.parse(ev.time);
+    if (!Number.isFinite(ts)) continue;
+    const d = new Date(ts);
+    tapDates.push(d);
+    const hr = d.getHours();
+    hourCounts.set(hr, (hourCounts.get(hr) ?? 0) + 1);
+
+    if (hr >= 5 && hr < 11) {
+      earlyDayTaps += 1;
+      if (hr < 9) earlyMorningTaps += 1;
+    } else if (hr >= 11 && hr < 16) {
+      midDayTaps += 1;
+    } else if (hr >= 16 && hr < 21) {
+      eveningTaps += 1;
+    } else {
+      lateTaps += 1;
+    }
+  }
+
+  const avgTimeOfDayLabel = computeAverageTimeOfDayLabel(tapDates);
+
+  const timeOfDayBuckets: TimeOfDayBucket[] = [
+    {
+      id: 'early-day',
+      label: 'Early Day',
+      range: '5 AM–11 AM',
+      taps: earlyDayTaps,
+      sharePct:
+        totalTaps > 0 ? Math.round((earlyDayTaps / totalTaps) * 100) : 0,
+    },
+    {
+      id: 'mid-day',
+      label: 'Mid Day',
+      range: '11 AM–4 PM',
+      taps: midDayTaps,
+      sharePct: totalTaps > 0 ? Math.round((midDayTaps / totalTaps) * 100) : 0,
+    },
+    {
+      id: 'evening',
+      label: 'Evening',
+      range: '4 PM–9 PM',
+      taps: eveningTaps,
+      sharePct: totalTaps > 0 ? Math.round((eveningTaps / totalTaps) * 100) : 0,
+    },
+    {
+      id: 'late',
+      label: 'Late',
+      range: '9 PM–5 AM',
+      taps: lateTaps,
+      sharePct: totalTaps > 0 ? Math.round((lateTaps / totalTaps) * 100) : 0,
+    },
+  ];
+
+  let peakHour: number | null = null;
+  let peakHourTrips = 0;
+  for (const [hr, count] of hourCounts.entries()) {
+    if (count > peakHourTrips) {
+      peakHourTrips = count;
+      peakHour = hr;
+    }
+  }
+  const peakHourLabel =
+    peakHour !== null ? formatHourRangeLabel(peakHour) : null;
+
+  // Streaks & Active Days
+  const sortedDayKeys = Array.from(
+    new Set(
+      usagesAsc
+        .map((e) => Date.parse(e.time))
+        .filter((ts) => Number.isFinite(ts))
+        .map((ts) => toLocalDayKey(new Date(ts))),
+    ),
+  ).sort();
+  const activeDays = sortedDayKeys.length;
+  let longestStreak: { days: number; startDate: string; endDate: string } | null =
+    null;
+
+  if (sortedDayKeys.length > 0) {
+    let runStart = sortedDayKeys[0];
+    let runEnd = sortedDayKeys[0];
+    let runLen = 1;
+    let bestStart = runStart;
+    let bestEnd = runEnd;
+    let bestLen = 1;
+
+    for (let i = 1; i < sortedDayKeys.length; i += 1) {
+      const prevMs = parseDayKeyToUtcMs(sortedDayKeys[i - 1]);
+      const curMs = parseDayKeyToUtcMs(sortedDayKeys[i]);
+      if (curMs - prevMs === ONE_DAY_MS) {
+        runLen += 1;
+        runEnd = sortedDayKeys[i];
+      } else {
+        runStart = sortedDayKeys[i];
+        runEnd = sortedDayKeys[i];
+        runLen = 1;
+      }
+      if (runLen >= bestLen) {
+        bestLen = runLen;
+        bestStart = runStart;
+        bestEnd = runEnd;
+      }
+    }
+
+    longestStreak = {
+      days: bestLen,
+      startDate: formatDateFromDayKey(bestStart),
+      endDate: formatDateFromDayKey(bestEnd),
+    };
+  }
+
+  // Busiest single day
+  const dayStatsMap = new Map<
+    string,
+    { trips: number; taps: number; spentCents: number }
+  >();
+  for (const t of trips) {
+    const cur = dayStatsMap.get(t.dayKey) || {
+      trips: 0,
+      taps: 0,
+      spentCents: 0,
+    };
+    cur.trips += 1;
+    cur.taps += t.taps;
+    cur.spentCents += t.spentCents;
+    dayStatsMap.set(t.dayKey, cur);
+  }
+  for (const tr of transfers) {
+    const ts = Date.parse(tr.time);
+    if (!Number.isFinite(ts)) continue;
+    const dk = toLocalDayKey(new Date(ts));
+    const cur = dayStatsMap.get(dk) || { trips: 0, taps: 0, spentCents: 0 };
+    cur.taps += 1;
+    cur.spentCents += Math.max(0, tr.amountCents ?? 0);
+    dayStatsMap.set(dk, cur);
+  }
+
+  let busiestDay: {
+    date: string;
+    trips: number;
+    taps: number;
+    spentCents: number;
+  } | null = null;
+  let bestDayKey = '';
+  for (const [dk, stats] of dayStatsMap.entries()) {
+    if (stats.taps === 0) continue;
+    if (
+      !busiestDay ||
+      stats.taps > busiestDay.taps ||
+      (stats.taps === busiestDay.taps && stats.trips > busiestDay.trips) ||
+      (stats.taps === busiestDay.taps &&
+        stats.trips === busiestDay.trips &&
+        stats.spentCents > busiestDay.spentCents) ||
+      (stats.taps === busiestDay.taps &&
+        stats.trips === busiestDay.trips &&
+        stats.spentCents === busiestDay.spentCents &&
+        dk > bestDayKey)
+    ) {
+      bestDayKey = dk;
+      busiestDay = {
+        date: formatDateFromDayKey(dk),
+        trips: stats.trips,
+        taps: stats.taps,
+        spentCents: stats.spentCents,
+      };
+    }
+  }
+
+  // Most expensive trip
+  let mostExpensiveTrip: {
+    label: string;
+    agency: string;
+    spentCents: number;
+    date: string;
+  } | null = null;
+  for (const t of trips) {
+    if (t.spentCents <= 0) continue;
+    if (!mostExpensiveTrip || t.spentCents >= mostExpensiveTrip.spentCents) {
+      mostExpensiveTrip = {
+        label: t.label,
+        agency: t.agency,
+        spentCents: t.spentCents,
+        date: formatDateFromDayKey(t.dayKey),
+      };
+    }
+  }
+
+  // Earliest & Latest tap
+  let earliestTap: { timeLabel: string; date: string; label: string } | null =
+    null;
+  let latestTap: { timeLabel: string; date: string; label: string } | null =
+    null;
+
+  if (usagesAsc.length > 0) {
+    const parsedTaps = usagesAsc
+      .map((ev) => {
+        const ts = Date.parse(ev.time);
+        const date = new Date(ts);
+        const h = date.getHours();
+        const m = date.getMinutes();
+        const mins = h * 60 + m;
+        const wrappedMins = (h < 4 ? h + 24 : h) * 60 + m;
+        return { ev, date, h, mins, wrappedMins, info: getTapDisplayInfo(ev) };
+      })
+      .filter((x) => Number.isFinite(x.date.getTime()));
+
+    const daytimePool = parsedTaps.filter((x) => x.h >= 4);
+    const earliestPool = daytimePool.length > 0 ? daytimePool : parsedTaps;
+    if (earliestPool.length > 0) {
+      const bestEarly = earliestPool.reduce((best, cur) =>
+        cur.mins < best.mins ? cur : best,
+      );
+      earliestTap = {
+        timeLabel: formatTapTime(bestEarly.date),
+        date: formatDateFromDayKey(toLocalDayKey(bestEarly.date)),
+        label: bestEarly.info.label,
+      };
+    }
+
+    if (parsedTaps.length > 0) {
+      const bestLate = parsedTaps.reduce((best, cur) =>
+        cur.wrappedMins > best.wrappedMins ? cur : best,
+      );
+      latestTap = {
+        timeLabel: formatTapTime(bestLate.date),
+        date: formatDateFromDayKey(toLocalDayKey(bestLate.date)),
+        label: bestLate.info.label,
+      };
+    }
+  }
+
+  const persona = buildPersona({
+    totalTrips,
+    totalTaps,
+    topAgencies,
+    trips,
+    freeTransferCount,
+    nightTaps: lateTaps,
+    weekendTrips,
+    earlyMorningTaps,
+  });
+
+  return {
+    period,
+    periodLabel: formatPeriodLabel(period),
+    dateRangeLabel,
+    totalTrips,
+    totalTaps,
+    activeDays,
+    totalSpentCents,
+    avgTripCents,
+    avgTapCents,
+    totalLoadedCents,
+    loadCount,
+    freeTransferCount,
+    freeTransferPct,
+    estimatedTransferSavingsCents,
+    uniqueStopsCount,
+    persona,
+    modeBreakdown,
+    topSubwayStations,
+    mostRiddenSubwayLine,
+    topBusRoutes,
+    topBusStops,
+    topStreetcarRoutes,
+    topStreetcarStops,
+    topTrips,
+    topAgencies,
+    topRoutes,
+    monthlyBreakdown,
+    busiestMonth,
+    leastPopularMonth,
+    weekdayBreakdown,
+    busiestWeekday,
+    timeOfDayBuckets,
+    avgTimeOfDayLabel,
+    peakHourLabel,
+    peakHourTrips,
+    longestStreak,
+    busiestDay,
+    mostExpensiveTrip,
+    earliestTap,
+    latestTap,
+  };
+}
