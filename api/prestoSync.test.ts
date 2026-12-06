@@ -2852,4 +2852,602 @@ describe('handleSyncRequest', () => {
       error: 'Wrong password',
     });
   });
+
+  it('sends full prestocard.ca getTransactions payload/headers and normalizes numeric transactionType and deductedFare', async () => {
+    const accessToken = makeFakeJwt({ medias: ['dpan-tx-full'] });
+    let capturedTxHeaders: Headers | null = null;
+    let capturedTxBody: Record<string, unknown> | null = null;
+
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `var SETTINGS = {"transId":"tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf1"};`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=c1' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: accessToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-tx-full',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T15:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2100,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 18511 } },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/media/getUsages')) {
+        return new Response(JSON.stringify({ usages: [] }), { status: 200 });
+      }
+      if (url === 'https://atscustomerciam.prestoprod.net/v4/media/getTransactions') {
+        return new Response(JSON.stringify({ reason: 'Not found' }), {
+          status: 404,
+        });
+      }
+      if (
+        url ===
+        'https://api-prod.prestoprod.net/atscustomer-ciam/v4/media/getTransactions'
+      ) {
+        capturedTxHeaders = new Headers(init?.headers);
+        capturedTxBody = JSON.parse(String(init?.body || '{}')) as Record<
+          string,
+          unknown
+        >;
+        return new Response(
+          JSON.stringify({
+            transactions: [
+              {
+                discriminator: 'Usage',
+                transactionTime: '2026-12-03T15:00:02Z',
+                uuid: 'tx-dundas-1',
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'DUNDAS STATION',
+                transactionType: 14,
+                tapType: 'TAP_ON',
+                tripPrice: 330,
+                deductedFare: 330,
+                newEpurseBalance: 2100,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    expect(capturedTxHeaders).not.toBeNull();
+    expect(capturedTxHeaders!.get('ChannelType')).toBe('SELF_CUSTOMER_WEBSITE');
+    expect(capturedTxHeaders!.get('Accept')).toBe('application/json');
+    expect(capturedTxHeaders!.get('Origin')).toBe('https://www.prestocard.ca');
+    expect(capturedTxHeaders!.get('Referer')).toBe('https://www.prestocard.ca/');
+
+    expect(capturedTxBody).not.toBeNull();
+    expect(capturedTxBody!.language).toBe('EN_CA');
+    expect(capturedTxBody!.sortDesc).toBe(true);
+    expect(capturedTxBody!.recordsReturned).toBe('100');
+    expect(capturedTxBody!.mediaInput).toEqual({
+      dpan: 'dpan-tx-full',
+      mediaType: 'CRDNC',
+    });
+    expect(Array.isArray(capturedTxBody!.transactionType)).toBe(true);
+    expect(capturedTxBody!.transactionType).toEqual(
+      expect.arrayContaining([1, 14, 16]),
+    );
+
+    const data = (await res.json()) as {
+      events: Array<{
+        location: string;
+        tapOnLocation?: string | null;
+        tapPhase?: string | null;
+      }>;
+      meta?: { locationDiagnostics?: string[] };
+    };
+    expect(data.events[0].location).toBe('DUNDAS STATION');
+    expect(data.events[0].tapOnLocation).toBe('DUNDAS STATION');
+    expect(data.events[0].tapPhase).toBe('tap-on');
+    expect(data.meta?.locationDiagnostics).toBeUndefined();
+
+    // Also verify Strategy 4 direct v4/media/getTransactions normalizes numeric transactionType and deductedFare
+    const directMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `var SETTINGS = {"transId":"tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf1"};`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=c1' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: accessToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-tx-full',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents') || url.endsWith('/v4/media/getEvents')) {
+        return new Response(JSON.stringify({ reason: 'Not found' }), {
+          status: 404,
+        });
+      }
+      if (url === 'https://atscustomerciam.prestoprod.net/v4/media/getTransactions') {
+        return new Response(
+          JSON.stringify({
+            transactions: [
+              {
+                discriminator: 'Usage',
+                transactionTime: '2026-12-03T16:00:00Z',
+                uuid: 'tx-direct-1',
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'DUNDAS STATION',
+                transactionType: 14,
+                tapType: 'TAP_ON',
+                tripPrice: 330,
+                deductedFare: 330,
+                newEpurseBalance: 2100,
+              },
+              {
+                discriminator: 'Usage',
+                transactionTime: '2026-12-03T17:00:00Z',
+                uuid: 'tx-direct-2',
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'ST GEORGE STATION',
+                transactionType: 16,
+                tapType: 'TAP_ON',
+                tripPrice: 330,
+                deductedFare: 0,
+                newEpurseBalance: 2100,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    const directRes = await handleSyncRequest(
+      makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
+      directMock,
+    );
+    expect(directRes.status).toBe(200);
+    const directData = (await directRes.json()) as {
+      events: Array<{
+        type: string;
+        category: string;
+        amountCents: number | null;
+        location: string;
+      }>;
+    };
+    expect(directData.events).toHaveLength(2);
+    expect(directData.events[0]).toMatchObject({
+      type: 'Transfer',
+      category: 'transfer',
+      amountCents: 0,
+      location: 'ST GEORGE STATION',
+    });
+    expect(directData.events[1]).toMatchObject({
+      type: 'Fare Payment',
+      category: 'ride',
+      amountCents: 330,
+      location: 'DUNDAS STATION',
+    });
+  });
+
+  it('falls back to CWS web B2C token on HTTP 401 from v4-tx-apim and backfills older identical stopIds', async () => {
+    const mobileToken = makeFakeJwt({ medias: ['dpan-cws-1'] });
+    const cwsIdToken = makeFakeJwt({ aud: 'cws-web-client' });
+    const cwsAuthorizeScopes: string[] = [];
+    const cwsTokenScopes: string[] = [];
+    const cwsConfirmedUrls: string[] = [];
+
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const lowerUrl = url.toLowerCase();
+
+      if (lowerUrl.includes('/oauth2/v2.0/authorize')) {
+        const parsed = new URL(url);
+        const scope = parsed.searchParams.get('scope') || '';
+        if (lowerUrl.includes('b2c_1a_registered_user_signin_cws_v1')) {
+          cwsAuthorizeScopes.push(scope);
+          expect(parsed.searchParams.get('redirect_uri')).toBe(
+            'https://prestocard.ca/en/signingin',
+          );
+          return new Response(
+            `var SETTINGS = {"transId":"cws-tx1","hosts":{"policy":"B2C_1A_REGISTERED_USER_SIGNIN_CWS_V1"},"csrf":"cws-csrf"};`,
+            { status: 200 },
+          );
+        }
+        return new Response(
+          `var SETTINGS = {"transId":"mob-tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"mob-csrf"};`,
+          { status: 200 },
+        );
+      }
+
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        if (lowerUrl.includes('b2c_1a_registered_user_signin_cws_v1')) {
+          cwsConfirmedUrls.push(url);
+          return new Response(null, {
+            status: 302,
+            headers: {
+              Location: 'https://prestocard.ca/en/signingin?code=cws-code-1',
+            },
+          });
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=mob-code-1' },
+        });
+      }
+
+      if (url.includes('/oauth2/v2.0/token')) {
+        const params = new URLSearchParams(String(init?.body || ''));
+        const scope = params.get('scope') || '';
+        if (lowerUrl.includes('b2c_1a_registered_user_signin_cws_v1')) {
+          cwsTokenScopes.push(scope);
+          expect(params.get('code')).toBe('cws-code-1');
+          return new Response(
+            JSON.stringify({ id_token: cwsIdToken, token_type: 'Bearer' }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ access_token: mobileToken }), {
+          status: 200,
+        });
+      }
+
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-cws-1',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T09:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1670,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 18510 } },
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T18:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2000,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 18511 } },
+              },
+              {
+                // Older event outside transaction results — should be backfilled via learned locationId 18510
+                discriminator: 'Usage',
+                tapTime: '2025-10-15T08:15:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 4000,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 18510 } },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v4/media/getEvents')) {
+        return new Response(JSON.stringify({ events: [] }), { status: 200 });
+      }
+
+      if (url.includes('/media/getUsages')) {
+        return new Response(JSON.stringify({ usages: [] }), { status: 200 });
+      }
+
+      if (url === 'https://atscustomerciam.prestoprod.net/v4/media/getTransactions') {
+        return new Response(JSON.stringify({ reason: 'Not found' }), {
+          status: 404,
+        });
+      }
+
+      if (
+        url ===
+        'https://api-prod.prestoprod.net/atscustomer-ciam/v4/media/getTransactions'
+      ) {
+        const headers = new Headers(init?.headers);
+        const auth = headers.get('Authorization');
+        if (auth === `Bearer ${mobileToken}`) {
+          return new Response(JSON.stringify({ reason: 'Invalid token' }), {
+            status: 401,
+          });
+        }
+        expect(auth).toBe(`Bearer ${cwsIdToken}`);
+        expect(headers.get('ChannelType')).toBe('SELF_CUSTOMER_WEBSITE');
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          continuationToken?: string;
+        };
+        if (!body.continuationToken) {
+          return new Response(
+            JSON.stringify({
+              continuationToken: 'cws-page-2',
+              transactions: [
+                {
+                  discriminator: 'Usage',
+                  transactionTime: '2026-12-04T09:00:05Z',
+                  uuid: 'cws-tx-1',
+                  serviceProviderName: 'Toronto Transit Commission',
+                  locationName: 'DUNDAS STATION',
+                  transactionType: 14,
+                  tapType: 'TAP_ON',
+                  deductedFare: 330,
+                  newEpurseBalance: 1670,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        expect(body.continuationToken).toBe('cws-page-2');
+        return new Response(
+          JSON.stringify({
+            transactions: [
+              {
+                discriminator: 'Usage',
+                transactionTime: '2026-12-03T18:00:03Z',
+                uuid: 'cws-tx-2',
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'ST GEORGE STATION',
+                transactionType: 14,
+                tapType: 'TAP_ON',
+                deductedFare: 330,
+                newEpurseBalance: 2000,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      throw new Error(`Unexpected call: ${url}`);
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    expect(cwsAuthorizeScopes).toEqual(['openid profile']);
+    expect(cwsTokenScopes).toEqual(['openid profile']);
+    expect(cwsAuthorizeScopes[0]).not.toContain('offline_access');
+    expect(cwsTokenScopes[0]).not.toContain('offline_access');
+    expect(cwsConfirmedUrls[0]).toContain('rememberMe=false');
+
+    const data = (await res.json()) as {
+      events: Array<{
+        location: string;
+        tapOnLocation?: string | null;
+        time: string;
+      }>;
+      meta?: { locationDiagnostics?: string[] };
+    };
+    expect(data.events).toHaveLength(3);
+    expect(data.events.map((e) => e.location)).toEqual([
+      'DUNDAS STATION',
+      'ST GEORGE STATION',
+      'DUNDAS STATION',
+    ]);
+    expect(data.events.map((e) => e.tapOnLocation)).toEqual([
+      'DUNDAS STATION',
+      'ST GEORGE STATION',
+      'DUNDAS STATION',
+    ]);
+    expect(data.meta?.locationDiagnostics).toBeUndefined();
+  });
+
+  it('stays non-fatal when v4-tx-apim returns 401 and CWS auth encounters MFA', async () => {
+    const mobileToken = makeFakeJwt({ medias: ['dpan-cws-mfa'] });
+
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const lowerUrl = url.toLowerCase();
+
+      if (lowerUrl.includes('/oauth2/v2.0/authorize')) {
+        if (lowerUrl.includes('b2c_1a_registered_user_signin_cws_v1')) {
+          return new Response(
+            `var SETTINGS = {"transId":"cws-tx-mfa","hosts":{"policy":"B2C_1A_REGISTERED_USER_SIGNIN_CWS_V1"},"csrf":"cws-csrf"};`,
+            { status: 200 },
+          );
+        }
+        return new Response(
+          `var SETTINGS = {"transId":"mob-tx1","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"mob-csrf"};`,
+          { status: 200 },
+        );
+      }
+
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        if (lowerUrl.includes('b2c_1a_registered_user_signin_cws_v1')) {
+          return new Response(
+            '<html><title>Multi-Factor Verification</title><div>Enter your one-time verification code (MFA)</div></html>',
+            { status: 200 },
+          );
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=mob-code-1' },
+        });
+      }
+
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: mobileToken }), {
+          status: 200,
+        });
+      }
+
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-cws-mfa',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T15:06:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2100,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 18511 } },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (
+        url ===
+        'https://api-prod.prestoprod.net/atscustomer-ciam/v4/media/getTransactions'
+      ) {
+        return new Response(JSON.stringify({ reason: 'Invalid token' }), {
+          status: 401,
+        });
+      }
+
+      if (url.includes('/domain/')) {
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
+      }
+
+      return new Response(JSON.stringify({ reason: 'Not found' }), {
+        status: 404,
+      });
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'cws-mfa@example.com',
+        password: 'super-secret-password',
+      }),
+      mockFetch,
+    );
+
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{ agency: string; location: string }>;
+      meta?: { locationDiagnostics?: string[] };
+    };
+    expect(data.events).toHaveLength(1);
+    expect(data.events[0].agency).toBe('Toronto Transit Commission');
+    expect(data.meta?.locationDiagnostics).toContain('cws-auth: mfa-required');
+    const diagText = (data.meta?.locationDiagnostics ?? []).join(' | ');
+    expect(diagText).not.toContain('cws-mfa@example.com');
+    expect(diagText).not.toContain('super-secret-password');
+    expect(diagText).not.toContain(mobileToken);
+  });
 });
+

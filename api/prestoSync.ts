@@ -24,6 +24,10 @@ const SCOPE = [
   'https://b2cprestocard.net/PFM/api/nfc',
   'https://b2cprestocard.net/PFM/api/PNS',
 ].join(' ');
+const CWS_POLICY = 'b2c_1a_registered_user_signin_cws_v1';
+const CWS_CLIENT_ID = 'dbf68e4d-63b9-48a2-8609-6a00fdf21a4f';
+const CWS_REDIRECT_URI = 'https://prestocard.ca/en/signingin';
+const CWS_SCOPE = 'openid profile';
 
 const APIM_KEY = '4464e49440d644d2962d6796ec93571a';
 const MEDIA_GET_URL = 'https://atscustomerciam.prestoprod.net/v3/media/get';
@@ -59,6 +63,7 @@ const DOMAIN_VALUES_AUTH_V4_URL =
   'https://api-prod.prestoprod.net/atscustomer-ciam/v4/domain/getDomainValues';
 
 const PAGE_SIZE = 50;
+const TX_PAGE_SIZE = 100;
 const DEFAULT_MAX_EVENTS = 3000;
 const MAX_EVENTS_PER_CARD = 5000;
 const MAX_PAGES_PER_CARD = 200;
@@ -85,6 +90,38 @@ const SERVICE_PROVIDER_NAMES: Record<number, string> = {
   13: 'STO',
   14: 'UP Express',
   15: 'Retailer',
+};
+
+const PRESTO_TRANSACTION_TYPES = [
+  1, 2, 3, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27,
+  28, 30, 31,
+] as const;
+
+const TRANSACTION_TYPE_NAMES: Record<number, string> = {
+  1: 'Load Amount',
+  2: 'Load Transit Pass',
+  3: 'Card Issuance Fee',
+  7: 'Refund',
+  8: 'Transit Pass Refund',
+  10: 'Block Event',
+  11: 'Card Setting Change',
+  12: 'Card Activation',
+  13: 'Purchase',
+  14: 'Fare Payment',
+  15: 'Transit Pass Payment',
+  16: 'Transfer',
+  17: 'Fare Inspection',
+  19: 'Operations Card Configuration Event',
+  20: 'Operations Card Block Event',
+  21: 'Device Report',
+  22: 'Payment by Card Balance',
+  23: 'Payment By Credit',
+  25: 'Open Payment Tap',
+  26: 'Open Payment Fare Payment Travel',
+  27: 'Open Payment Period Pass Travel',
+  28: 'Open Payment Free Transfer Travel',
+  30: 'Load Fixed Ride Product',
+  31: 'Fixed Ride Product Payment',
 };
 
 const AGENCY_NAME_TO_PROVIDER_ID: Record<string, number> = Object.fromEntries(
@@ -343,6 +380,18 @@ function apiHeaders(
     headers.Accept = 'application/json';
   }
   return headers;
+}
+
+function cwsApiHeaders(token: string): Record<string, string> {
+  return {
+    'Ocp-Apim-Subscription-Key': APIM_KEY,
+    Authorization: `Bearer ${token}`,
+    ChannelType: 'SELF_CUSTOMER_WEBSITE',
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    Origin: 'https://www.prestocard.ca',
+    Referer: 'https://www.prestocard.ca/',
+  };
 }
 
 function parseCentsValue(value: unknown): number | null {
@@ -647,6 +696,7 @@ function isGenericLocationLabel(val: string, agency: string): boolean {
   const trimmed = val.trim();
   if (!trimmed) return true;
   if (/^\d+$/.test(trimmed)) return true;
+  if (/^Stop #\d+(?:\s*\(.+\))?$/i.test(trimmed)) return true;
   const lower = trimmed.toLowerCase();
   if (lower === agency.trim().toLowerCase()) return true;
   return GENERIC_LOCATION_LABELS.has(lower);
@@ -829,24 +879,31 @@ function normalizeEventWithHints(
     firstString(ev, ['discriminator', 'category']) ||
     firstFromFields(fields, ['discriminator', 'category']) ||
     'Usage';
-  const type =
-    firstString(ev, [
-      'transactionType',
-      'actionType',
-      'eventType',
-      'tapType',
-      'type',
-    ]) ||
+  const rawTypeValue =
+    firstString(ev, ['transactionType']) ||
+    (typeof ev.transactionType === 'number' &&
+    Number.isInteger(ev.transactionType) &&
+    ev.transactionType in TRANSACTION_TYPE_NAMES
+      ? TRANSACTION_TYPE_NAMES[ev.transactionType]
+      : '') ||
+    firstString(ev, ['actionType', 'eventType', 'tapType', 'type']) ||
     firstFromFields(fields, [
       'transactionType',
       'actionType',
       'eventType',
       'tapType',
       'type',
-    ]) ||
+    ]);
+  const mappedNumericType = /^\d+$/.test(rawTypeValue)
+    ? TRANSACTION_TYPE_NAMES[Number(rawTypeValue)]
+    : undefined;
+  const type =
+    mappedNumericType ||
+    rawTypeValue ||
     (discriminator === 'Load' ? 'Card Load' : 'Fare Payment');
 
   const amountCents = firstCents(ev, [
+    'deductedFare',
     'tripPrice',
     'loadAmount',
     'transactionAmount',
@@ -1297,6 +1354,7 @@ function normalizeEventWithHints(
   const usageId =
     firstFromFields(fields, [
       'usageId',
+      'uuid',
       'tripId',
       'eventId',
       'transactionId',
@@ -1987,6 +2045,233 @@ async function runSyncCore(params: {
     });
   };
 
+  let cwsTokenPromise: Promise<{
+    token: string | null;
+    diagnostic: string;
+  }> | null = null;
+
+  const acquireCwsWebToken = (): Promise<{
+    token: string | null;
+    diagnostic: string;
+  }> => {
+    if (cwsTokenPromise) return cwsTokenPromise;
+    cwsTokenPromise = (async () => {
+      try {
+        const { verifier: cwsVerifier, challenge: cwsChallenge } =
+          await createPkcePair();
+        const cwsCookies = new Map<string, string>();
+        const cwsState = crypto.randomUUID().replace(/-/g, '');
+        const cwsNonce = crypto.randomUUID().replace(/-/g, '');
+        const cwsAuthParams = new URLSearchParams({
+          client_id: CWS_CLIENT_ID,
+          redirect_uri: CWS_REDIRECT_URI,
+          response_type: 'code',
+          response_mode: 'query',
+          prompt: 'login',
+          scope: CWS_SCOPE,
+          nonce: cwsNonce,
+          state: cwsState,
+          code_challenge: cwsChallenge,
+          code_challenge_method: 'S256',
+        });
+
+        const cwsAuthorizeRes = await fetchImpl(
+          `${B2C_BASE}/${CWS_POLICY}/oauth2/v2.0/authorize?${cwsAuthParams.toString()}`,
+          {
+            method: 'GET',
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+          },
+        );
+        if (!cwsAuthorizeRes.ok) {
+          return {
+            token: null,
+            diagnostic: `cws-auth: authorize HTTP ${cwsAuthorizeRes.status}`,
+          };
+        }
+
+        let cwsCookieHeader = mergeCookies(cwsCookies, cwsAuthorizeRes);
+        const cwsHtml = await cwsAuthorizeRes.text();
+        const cwsSettings = extractB2CSettings(cwsHtml);
+        const cwsTx = cwsSettings?.transId;
+        const cwsPagePolicy = cwsSettings?.hosts?.policy || CWS_POLICY;
+        const cwsCsrf = cwsSettings?.csrf;
+        if (!cwsTx || !cwsCsrf) {
+          return {
+            token: null,
+            diagnostic: 'cws-auth: missing SETTINGS tokens',
+          };
+        }
+
+        const cwsSelfUrl =
+          `${B2C_BASE}/${encodeURIComponent(cwsPagePolicy)}/SelfAsserted` +
+          `?tx=${encodeURIComponent(cwsTx)}&p=${encodeURIComponent(cwsPagePolicy)}`;
+        const cwsSelfRes = await fetchImpl(cwsSelfUrl, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json, text/javascript, */*; q=0.01',
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'X-CSRF-TOKEN': cwsCsrf,
+            'X-Requested-With': 'XMLHttpRequest',
+            'User-Agent': 'Mozilla/5.0',
+            ...(cwsCookieHeader ? { Cookie: cwsCookieHeader } : {}),
+          },
+          body: new URLSearchParams({
+            request_type: 'RESPONSE',
+            signInName: email,
+            password,
+          }).toString(),
+        });
+        cwsCookieHeader = mergeCookies(cwsCookies, cwsSelfRes);
+
+        let cwsSelfJson: { status?: string } = {};
+        try {
+          cwsSelfJson = (await cwsSelfRes.json()) as { status?: string };
+        } catch {
+          return {
+            token: null,
+            diagnostic: `cws-auth: unreadable SelfAsserted HTTP ${cwsSelfRes.status}`,
+          };
+        }
+        if (!cwsSelfRes.ok || cwsSelfJson.status !== '200') {
+          return {
+            token: null,
+            diagnostic: `cws-auth: SelfAsserted status ${cwsSelfJson.status || cwsSelfRes.status}`,
+          };
+        }
+
+        let cwsConfirmUrl =
+          `${B2C_BASE}/${encodeURIComponent(cwsPagePolicy)}/api/CombinedSigninAndSignup/confirmed` +
+          `?rememberMe=false&csrf_token=${encodeURIComponent(cwsCsrf)}` +
+          `&tx=${encodeURIComponent(cwsTx)}&p=${encodeURIComponent(cwsPagePolicy)}`;
+
+        let cwsConfirmedRes!: Response;
+        let cwsLocation = '';
+        let cwsAuthCode: string | null = null;
+        let cwsRedirectErr = '';
+
+        for (let hop = 0; hop < 4; hop += 1) {
+          cwsConfirmedRes = await fetchImpl(cwsConfirmUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            headers: {
+              'User-Agent': 'Mozilla/5.0',
+              ...(cwsCookieHeader ? { Cookie: cwsCookieHeader } : {}),
+            },
+          });
+          cwsCookieHeader = mergeCookies(cwsCookies, cwsConfirmedRes);
+          cwsLocation = cwsConfirmedRes.headers.get('location') || '';
+          if (!cwsLocation) break;
+
+          let parsed: URL | null = null;
+          try {
+            parsed = new URL(cwsLocation, cwsConfirmUrl);
+          } catch {
+            parsed = null;
+          }
+          if (parsed) {
+            const hashParams = new URLSearchParams(
+              parsed.hash.replace(/^#/, ''),
+            );
+            const codeParam =
+              parsed.searchParams.get('code') || hashParams.get('code');
+            if (codeParam) {
+              cwsAuthCode = codeParam;
+              break;
+            }
+            const errParam =
+              parsed.searchParams.get('error_description') ||
+              parsed.searchParams.get('error') ||
+              hashParams.get('error_description') ||
+              hashParams.get('error');
+            if (errParam) {
+              cwsRedirectErr = sanitizeFieldValue(errParam)
+                .replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g, '[redacted]')
+                .slice(0, 80);
+              break;
+            }
+            if (
+              (cwsConfirmedRes.status === 301 ||
+                cwsConfirmedRes.status === 302 ||
+                cwsConfirmedRes.status === 303 ||
+                cwsConfirmedRes.status === 307 ||
+                cwsConfirmedRes.status === 308) &&
+              parsed.origin.toLowerCase() ===
+                'https://prestocardprodb2c.b2clogin.com'
+            ) {
+              cwsConfirmUrl = parsed.toString();
+              continue;
+            }
+          }
+          break;
+        }
+
+        if (!cwsAuthCode) {
+          if (cwsRedirectErr) {
+            return {
+              token: null,
+              diagnostic: `cws-auth: ${cwsRedirectErr}`,
+            };
+          }
+          const cwsBody = (await cwsConfirmedRes.text().catch(() => '')).slice(
+            0,
+            8000,
+          );
+          if (/captcha|arkose|recaptcha|hcaptcha|turnstile/i.test(cwsBody)) {
+            return { token: null, diagnostic: 'cws-auth: captcha-required' };
+          }
+          if (
+            /phonefactor|multifactor|\bmfa\b|two[\s-]?factor|2fa|verification\s+code|verify\s+your|one[\s-]?time|\botp\b|authenticator|\btotp\b|sms|email[\s_-]*verif/i.test(
+              cwsBody,
+            )
+          ) {
+            return { token: null, diagnostic: 'cws-auth: mfa-required' };
+          }
+          return {
+            token: null,
+            diagnostic: `cws-auth: no-code HTTP ${cwsConfirmedRes.status}`,
+          };
+        }
+
+        const cwsTokenRes = await fetchImpl(
+          `${B2C_BASE}/${CWS_POLICY}/oauth2/v2.0/token`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json',
+            },
+            body: new URLSearchParams({
+              grant_type: 'authorization_code',
+              client_id: CWS_CLIENT_ID,
+              code: cwsAuthCode,
+              code_verifier: cwsVerifier,
+              redirect_uri: CWS_REDIRECT_URI,
+              scope: CWS_SCOPE,
+            }).toString(),
+          },
+        );
+        if (!cwsTokenRes.ok) {
+          return {
+            token: null,
+            diagnostic: `cws-auth: token HTTP ${cwsTokenRes.status}`,
+          };
+        }
+        const cwsTokenJson = (await cwsTokenRes.json()) as {
+          access_token?: string;
+          id_token?: string;
+        };
+        const cwsToken = cwsTokenJson.access_token || cwsTokenJson.id_token;
+        if (!cwsToken) {
+          return { token: null, diagnostic: 'cws-auth: token missing' };
+        }
+        return { token: cwsToken, diagnostic: 'cws-auth: 200' };
+      } catch {
+        return { token: null, diagnostic: 'cws-auth: error' };
+      }
+    })();
+    return cwsTokenPromise;
+  };
+
   // Step 6: Fetch full history per card with pagination, v4 backfill, usage enrichment, and stop lookup
   const startTime = '1900-01-22T15:38:33.79Z';
   const endTime = '2040-01-01T00:00:00Z';
@@ -2079,12 +2364,15 @@ async function runSyncCore(params: {
     payload: Record<string, unknown>,
     card: PrestoCard,
     channelType = 'SELF_MOBILE_APP',
+    customHeaders?: Record<string, string>,
   ): Promise<EndpointResult> => {
     let evRes: Response;
     try {
       evRes = await fetchImpl(url, {
         method: 'POST',
-        headers: apiHeaders(accessToken, mediaTypeHeader, false, channelType),
+        headers:
+          customHeaders ??
+          apiHeaders(accessToken, mediaTypeHeader, false, channelType),
         body: JSON.stringify(payload),
       });
     } catch {
@@ -2861,127 +3149,289 @@ async function runSyncCore(params: {
 
     const mergeUsageList = (usages: NormalizedEventBundle[]) => {
       if (usages.length === 0) return;
-      const usedUsageIdx = new Set<number>();
-      const BUCKET_MS = 300_000;
+      const eligibleUsages = usages.filter(
+        (u) =>
+          u.event.category === 'ride' || u.event.category === 'transfer',
+      );
+      if (eligibleUsages.length > 0) {
+        const usedUsageIdx = new Set<number>();
+        const BUCKET_MS = 300_000;
 
-      const usageTimeMs = new Array<number>(usages.length);
-      const usageById = new Map<string, number[]>();
-      const usageByExactTime = new Map<string, number[]>();
-      const usageByTimeBucket = new Map<number, number[]>();
+        const usageTimeMs = new Array<number>(eligibleUsages.length);
+        const usageById = new Map<string, number[]>();
+        const usageByExactTime = new Map<string, number[]>();
+        const usageByTimeBucket = new Map<number, number[]>();
 
-      for (let i = 0; i < usages.length; i += 1) {
-        const u = usages[i];
-        if (u.usageId) {
-          const idList = usageById.get(u.usageId);
-          if (idList) idList.push(i);
-          else usageById.set(u.usageId, [i]);
+        for (let i = 0; i < eligibleUsages.length; i += 1) {
+          const u = eligibleUsages[i];
+          if (u.usageId) {
+            const idList = usageById.get(u.usageId);
+            if (idList) idList.push(i);
+            else usageById.set(u.usageId, [i]);
+          }
+          const tStr = u.event.time;
+          const exactList = usageByExactTime.get(tStr);
+          if (exactList) exactList.push(i);
+          else usageByExactTime.set(tStr, [i]);
+
+          const ms = Date.parse(tStr);
+          usageTimeMs[i] = ms;
+          if (Number.isFinite(ms)) {
+            const bucket = Math.floor(ms / BUCKET_MS);
+            const bList = usageByTimeBucket.get(bucket);
+            if (bList) bList.push(i);
+            else usageByTimeBucket.set(bucket, [i]);
+          }
         }
-        const tStr = u.event.time;
-        const exactList = usageByExactTime.get(tStr);
-        if (exactList) exactList.push(i);
-        else usageByExactTime.set(tStr, [i]);
 
-        const ms = Date.parse(tStr);
-        usageTimeMs[i] = ms;
-        if (Number.isFinite(ms)) {
-          const bucket = Math.floor(ms / BUCKET_MS);
-          const bList = usageByTimeBucket.get(bucket);
-          if (bList) bList.push(i);
-          else usageByTimeBucket.set(bucket, [i]);
-        }
-      }
-
-      const findUsageMatch = (
-        bundle: NormalizedEventBundle,
-      ): NormalizedEventBundle | null => {
-        if (bundle.usageId) {
-          const idCandidates = usageById.get(bundle.usageId);
-          if (idCandidates) {
-            for (const idx of idCandidates) {
-              if (!usedUsageIdx.has(idx)) {
-                usedUsageIdx.add(idx);
-                return usages[idx];
+        const findUsageMatch = (
+          bundle: NormalizedEventBundle,
+        ): NormalizedEventBundle | null => {
+          if (bundle.usageId) {
+            const idCandidates = usageById.get(bundle.usageId);
+            if (idCandidates) {
+              for (const idx of idCandidates) {
+                if (!usedUsageIdx.has(idx)) {
+                  usedUsageIdx.add(idx);
+                  return eligibleUsages[idx];
+                }
               }
             }
           }
-        }
-        const ev = bundle.event;
-        const exactCandidates = usageByExactTime.get(ev.time);
-        if (exactCandidates) {
-          for (const idx of exactCandidates) {
-            if (!usedUsageIdx.has(idx)) {
-              usedUsageIdx.add(idx);
-              return usages[idx];
+          const ev = bundle.event;
+          const exactCandidates = usageByExactTime.get(ev.time);
+          if (exactCandidates) {
+            for (const idx of exactCandidates) {
+              if (!usedUsageIdx.has(idx)) {
+                usedUsageIdx.add(idx);
+                return eligibleUsages[idx];
+              }
             }
           }
-        }
-        const evTimeMs = Date.parse(ev.time);
-        if (!Number.isFinite(evTimeMs)) return null;
+          const evTimeMs = Date.parse(ev.time);
+          if (!Number.isFinite(evTimeMs)) return null;
 
-        const centerBucket = Math.floor(evTimeMs / BUCKET_MS);
-        let bestIdx = -1;
-        let bestScore = Infinity;
+          const centerBucket = Math.floor(evTimeMs / BUCKET_MS);
+          let bestIdx = -1;
+          let bestScore = Infinity;
 
-        for (let b = centerBucket - 1; b <= centerBucket + 1; b += 1) {
-          const bucketCandidates = usageByTimeBucket.get(b);
-          if (!bucketCandidates) continue;
-          for (const i of bucketCandidates) {
-            if (usedUsageIdx.has(i)) continue;
-            const uTimeMs = usageTimeMs[i];
-            if (!Number.isFinite(uTimeMs)) continue;
-            const diff = Math.abs(evTimeMs - uTimeMs);
-            if (diff > 300_000) continue;
-            const u = usages[i].event;
-            const sameRealAgency =
-              ev.agency !== 'PRESTO' &&
-              u.agency !== 'PRESTO' &&
-              ev.agency === u.agency;
-            const sameAmount =
-              ev.amountCents !== null &&
-              u.amountCents !== null &&
-              ev.amountCents === u.amountCents;
-            if (diff > 60_000 && (!sameRealAgency || !sameAmount)) {
-              continue;
-            }
-            let score = diff;
-            if (
-              ev.agency !== 'PRESTO' &&
-              u.agency !== 'PRESTO' &&
-              ev.agency !== u.agency
-            ) {
-              score += 30_000;
-            }
-            if (
-              ev.amountCents !== null &&
-              u.amountCents !== null &&
-              ev.amountCents !== u.amountCents
-            ) {
-              score += 10_000;
-            }
-            if (score < bestScore || (score === bestScore && i < bestIdx)) {
-              bestScore = score;
-              bestIdx = i;
+          for (let b = centerBucket - 1; b <= centerBucket + 1; b += 1) {
+            const bucketCandidates = usageByTimeBucket.get(b);
+            if (!bucketCandidates) continue;
+            for (const i of bucketCandidates) {
+              if (usedUsageIdx.has(i)) continue;
+              const uTimeMs = usageTimeMs[i];
+              if (!Number.isFinite(uTimeMs)) continue;
+              const diff = Math.abs(evTimeMs - uTimeMs);
+              if (diff > 300_000) continue;
+              const u = eligibleUsages[i].event;
+              const sameRealAgency =
+                ev.agency !== 'PRESTO' &&
+                u.agency !== 'PRESTO' &&
+                ev.agency === u.agency;
+              const sameAmount =
+                ev.amountCents !== null &&
+                u.amountCents !== null &&
+                ev.amountCents === u.amountCents;
+              if (diff > 60_000 && (!sameRealAgency || !sameAmount)) {
+                continue;
+              }
+              let score = diff;
+              if (
+                ev.agency !== 'PRESTO' &&
+                u.agency !== 'PRESTO' &&
+                ev.agency !== u.agency
+              ) {
+                score += 30_000;
+              }
+              if (
+                ev.amountCents !== null &&
+                u.amountCents !== null &&
+                ev.amountCents !== u.amountCents
+              ) {
+                score += 10_000;
+              }
+              if (
+                (ev.tapPhase === 'tap-on' || ev.tapPhase === 'tap-off') &&
+                (u.tapPhase === 'tap-on' || u.tapPhase === 'tap-off') &&
+                ev.tapPhase !== u.tapPhase
+              ) {
+                score += 20_000;
+              }
+              if (
+                ev.balanceCents !== null &&
+                u.balanceCents !== null &&
+                ev.balanceCents !== u.balanceCents
+              ) {
+                score += 5_000;
+              }
+              if (score < bestScore || (score === bestScore && i < bestIdx)) {
+                bestScore = score;
+                bestIdx = i;
+              }
             }
           }
+          if (bestIdx !== -1) {
+            usedUsageIdx.add(bestIdx);
+            return eligibleUsages[bestIdx];
+          }
+          return null;
+        };
+
+        cardBundles = cardBundles.map((bundle) => {
+          if (
+            bundle.event.category !== 'ride' &&
+            bundle.event.category !== 'transfer'
+          ) {
+            return bundle;
+          }
+          const match = findUsageMatch(bundle);
+          if (!match) return bundle;
+          return mergeBundleFields(bundle, match);
+        });
+      }
+
+      // Harvest a per-card stopId -> resolved label map from enriched bundles
+      // to backfill older taps sharing the same stopId outside timestamp windows.
+      const stopLabelCounts = new Map<string, Map<string, number>>();
+      const recordLearnedStop = (
+        spId: number | null,
+        stopId: number | null,
+        rawLabel: string | null | undefined,
+        agency: string,
+      ) => {
+        if (stopId === null || !rawLabel) return;
+        const clean = rawLabel.trim();
+        if (
+          !clean ||
+          clean.includes('→') ||
+          isGenericLocationLabel(clean, agency)
+        ) {
+          return;
         }
-        if (bestIdx !== -1) {
-          usedUsageIdx.add(bestIdx);
-          return usages[bestIdx];
+        const spKey = `${spId ?? 'any'}:${stopId}`;
+        let counts = stopLabelCounts.get(spKey);
+        if (!counts) {
+          counts = new Map<string, number>();
+          stopLabelCounts.set(spKey, counts);
         }
-        return null;
+        counts.set(clean, (counts.get(clean) ?? 0) + 1);
       };
 
-      cardBundles = cardBundles.map((bundle) => {
-        if (
-          bundle.event.category !== 'ride' &&
-          bundle.event.category !== 'transfer'
-        ) {
-          return bundle;
+      for (const b of cardBundles) {
+        const ev = b.event;
+        if (ev.category !== 'ride' && ev.category !== 'transfer') continue;
+        recordLearnedStop(
+          b.serviceProviderId,
+          b.tapOnStopId,
+          ev.tapOnLocation,
+          ev.agency,
+        );
+        recordLearnedStop(
+          b.serviceProviderId,
+          b.tapOffStopId,
+          ev.tapOffLocation,
+          ev.agency,
+        );
+        if (b.singleStopId !== null) {
+          const singleLabel =
+            ev.tapPhase === 'tap-off'
+              ? ev.tapOffLocation
+              : ev.tapOnLocation ||
+                ev.tapOffLocation ||
+                (!isGenericLocationLabel(ev.location, ev.agency)
+                  ? ev.location
+                  : null);
+          recordLearnedStop(
+            b.serviceProviderId,
+            b.singleStopId,
+            singleLabel,
+            ev.agency,
+          );
         }
-        const match = findUsageMatch(bundle);
-        if (!match) return bundle;
-        return mergeBundleFields(bundle, match);
-      });
+      }
+
+      if (stopLabelCounts.size > 0) {
+        const learnedStops = new Map<string, string>();
+        for (const [spKey, counts] of stopLabelCounts.entries()) {
+          let bestLabel = '';
+          let bestCount = 0;
+          for (const [label, count] of counts.entries()) {
+            if (count > bestCount) {
+              bestCount = count;
+              bestLabel = label;
+            }
+          }
+          if (bestLabel) {
+            learnedStops.set(spKey, bestLabel);
+          }
+        }
+
+        const resolveLearned = (
+          spId: number | null,
+          stopId: number | null,
+        ): string | null => {
+          if (stopId === null) return null;
+          return learnedStops.get(`${spId ?? 'any'}:${stopId}`) ?? null;
+        };
+
+        cardBundles = cardBundles.map((b) => {
+          const ev = b.event;
+          if (ev.category !== 'ride' && ev.category !== 'transfer') return b;
+          const needsAnyStop =
+            (!ev.tapOnLocation && b.tapOnStopId !== null) ||
+            (!ev.tapOffLocation && b.tapOffStopId !== null) ||
+            (!ev.tapOnLocation &&
+              !ev.tapOffLocation &&
+              b.singleStopId !== null);
+          if (!needsAnyStop) return b;
+
+          let tapOn =
+            ev.tapOnLocation ||
+            resolveLearned(b.serviceProviderId, b.tapOnStopId);
+          let tapOff =
+            ev.tapOffLocation ||
+            resolveLearned(b.serviceProviderId, b.tapOffStopId);
+          if (!tapOn && !tapOff && b.singleStopId !== null) {
+            const singleResolved = resolveLearned(
+              b.serviceProviderId,
+              b.singleStopId,
+            );
+            if (singleResolved) {
+              if (ev.tapPhase === 'tap-off') {
+                tapOff = singleResolved;
+              } else {
+                tapOn = singleResolved;
+              }
+            }
+          }
+          if (tapOn === ev.tapOnLocation && tapOff === ev.tapOffLocation) {
+            return b;
+          }
+
+          const tapPhase: TapPhase | null =
+            tapOn && tapOff
+              ? 'trip'
+              : ev.tapPhase || (tapOff ? 'tap-off' : tapOn ? 'tap-on' : null);
+          const locationText =
+            tapOn && tapOff
+              ? `${tapOn} → ${tapOff}`
+              : !isGenericLocationLabel(ev.location, ev.agency)
+                ? ev.location
+                : tapOn || tapOff || ev.location;
+
+          return {
+            ...b,
+            event: {
+              ...ev,
+              location: locationText,
+              tapOnLocation: tapOn,
+              tapOffLocation: tapOff,
+              tapPhase,
+            },
+          };
+        });
+      }
     };
 
     let emittedEnrichProgress = false;
@@ -3030,20 +3480,44 @@ async function runSyncCore(params: {
           maxPages?: number;
           retryWithInstanceInput?: boolean;
           channelType?: string;
+          pageSize?: number;
+          transactionPayload?: boolean;
+          customHeaders?: Record<string, string>;
         } = {},
-      ): Promise<{ bundles: NormalizedEventBundle[]; diagnostic: string }> => {
+      ): Promise<{
+        bundles: NormalizedEventBundle[];
+        diagnostic: string;
+        firstStatusCode?: number;
+      }> => {
         const collected: NormalizedEventBundle[] = [];
         const baseMaxPages = opts.maxPages ?? 4;
         let effectiveMaxPages = baseMaxPages;
         const includeActionItemType = opts.includeActionItemType ?? false;
         const channelType = opts.channelType ?? 'SELF_MOBILE_APP';
+        const reqPageSize = opts.pageSize ?? PAGE_SIZE;
 
-        let activeMediaInput = winning!.mediaInput;
+        const txStart =
+          minNeedMs !== null
+            ? enrichStart
+            : new Date(Date.now() - 730 * 86_400_000).toISOString();
+        const txEnd =
+          maxNeedMs !== null
+            ? enrichEnd
+            : new Date(Date.now() + 86_400_000).toISOString();
+        const txStartMs = Date.parse(txStart);
+
+        let activeMediaInput: Record<string, string> = opts.transactionPayload
+          ? {
+              dpan: rawDpan || card.dpan,
+              mediaType: rawMediaType || 'CRDNC',
+            }
+          : winning!.mediaInput;
         let activeMediaTypeHeader = winning!.mediaTypeHeader;
-        let cursorEnd = enrichEnd;
+        let cursorEnd = opts.transactionPayload ? txEnd : enrichEnd;
         let nextTok: string | null = null;
         const seenToks = new Set<string>();
 
+        let firstStatusCode: number | undefined;
         let lastStatus: number | undefined;
         let totalRaw = 0;
         let allSampleKeys: string[] = [];
@@ -3051,14 +3525,31 @@ async function runSyncCore(params: {
 
         for (let p = 0; p < effectiveMaxPages; p += 1) {
           if (Date.now() - syncStartedAt >= SYNC_TIME_BUDGET_MS - 1000) break;
-          const payload: Record<string, unknown> = {
-            mediaInput: activeMediaInput,
-            recordsReturned: String(PAGE_SIZE),
-            startTime: enrichStart,
-            endTime: cursorEnd,
-            ...(nextTok ? { continuationToken: nextTok } : {}),
-            ...(includeActionItemType ? { actionItemType: [] } : {}),
-          };
+          if (opts.transactionPayload && p > 0) {
+            emitProgress(
+              'enrich',
+              () => `Resolving station names (page ${p + 1})…`,
+            );
+          }
+          const payload: Record<string, unknown> = opts.transactionPayload
+            ? {
+                transactionType: [...PRESTO_TRANSACTION_TYPES],
+                mediaInput: activeMediaInput,
+                startTime: txStart,
+                endTime: cursorEnd,
+                recordsReturned: String(reqPageSize),
+                sortDesc: true,
+                language: 'EN_CA',
+                ...(nextTok ? { continuationToken: nextTok } : {}),
+              }
+            : {
+                mediaInput: activeMediaInput,
+                recordsReturned: String(reqPageSize),
+                startTime: enrichStart,
+                endTime: cursorEnd,
+                ...(nextTok ? { continuationToken: nextTok } : {}),
+                ...(includeActionItemType ? { actionItemType: [] } : {}),
+              };
           let res = await postEventsEndpoint(
             label,
             usageUrl,
@@ -3066,6 +3557,7 @@ async function runSyncCore(params: {
             payload,
             card,
             channelType,
+            opts.customHeaders,
           );
           if (
             p === 0 &&
@@ -3087,7 +3579,16 @@ async function runSyncCore(params: {
               },
               card,
               channelType,
+              opts.customHeaders,
             );
+          }
+
+          if (
+            p === 0 &&
+            'statusCode' in res &&
+            res.statusCode !== undefined
+          ) {
+            firstStatusCode = res.statusCode;
           }
 
           if (!res.ok) {
@@ -3105,7 +3606,6 @@ async function runSyncCore(params: {
           collected.push(...res.bundles);
           if (
             p === 0 &&
-            needsEnrichment.length > 100 &&
             res.bundles.some(
               (b) =>
                 Boolean(b.event.tapOnLocation) ||
@@ -3113,10 +3613,25 @@ async function runSyncCore(params: {
                 !isGenericLocationLabel(b.event.location, b.event.agency),
             )
           ) {
+            const expectedPerPage = Math.max(
+              25,
+              Math.floor(reqPageSize * 0.6),
+            );
             effectiveMaxPages = Math.max(
               baseMaxPages,
-              Math.min(25, Math.ceil(needsEnrichment.length / 25) + 2),
+              Math.min(
+                60,
+                Math.ceil(needsEnrichment.length / expectedPerPage) + 4,
+              ),
             );
+          }
+          if (
+            opts.transactionPayload &&
+            res.oldestTimeMs !== null &&
+            Number.isFinite(txStartMs) &&
+            res.oldestTimeMs < txStartMs - 60_000
+          ) {
+            break;
           }
           if (res.continuationToken && !seenToks.has(res.continuationToken)) {
             seenToks.add(res.continuationToken);
@@ -3124,7 +3639,8 @@ async function runSyncCore(params: {
           } else if (
             res.rawCount >= 20 &&
             res.oldestTimeMs !== null &&
-            res.oldestTimeMs - 1000 > Date.parse(enrichStart)
+            res.oldestTimeMs - 1000 >
+              Date.parse(opts.transactionPayload ? txStart : enrichStart)
           ) {
             nextTok = null;
             cursorEnd = new Date(res.oldestTimeMs - 1000).toISOString();
@@ -3138,7 +3654,7 @@ async function runSyncCore(params: {
         const diagnostic =
           failureSummary ||
           `${label}: ${lastStatus ?? 200} (${totalRaw} items${keysInfo})`;
-        return { bundles: collected, diagnostic };
+        return { bundles: collected, diagnostic, firstStatusCode };
       };
 
       const enrichmentCandidates: Array<{
@@ -3147,6 +3663,10 @@ async function runSyncCore(params: {
         includeActionItemType?: boolean;
         maxPages?: number;
         retryWithInstanceInput?: boolean;
+        channelType?: string;
+        pageSize?: number;
+        transactionPayload?: boolean;
+        customHeaders?: Record<string, string>;
       }> = [
         { url: MEDIA_USAGES_V3_URL, label: 'v3-usages', maxPages: 4 },
         {
@@ -3164,14 +3684,20 @@ async function runSyncCore(params: {
         {
           url: MEDIA_TRANSACTIONS_V4_URL,
           label: 'v4-tx',
-          maxPages: 4,
+          maxPages: 6,
           retryWithInstanceInput: true,
+          channelType: 'SELF_CUSTOMER_WEBSITE',
+          pageSize: TX_PAGE_SIZE,
+          transactionPayload: true,
         },
         {
           url: API_PROD_TRANSACTIONS_V4_URL,
           label: 'v4-tx-apim',
-          maxPages: 4,
+          maxPages: 6,
           retryWithInstanceInput: true,
+          pageSize: TX_PAGE_SIZE,
+          transactionPayload: true,
+          customHeaders: cwsApiHeaders(accessToken),
         },
         { url: MEDIA_TRANSACTIONS_V3_URL, label: 'v3-tx', maxPages: 4 },
       ];
@@ -3198,17 +3724,45 @@ async function runSyncCore(params: {
         if (countUnresolvedLocations() === 0) break;
         if (Date.now() - syncStartedAt >= SYNC_TIME_BUDGET_MS - 2000) break;
         try {
-          const { bundles, diagnostic } = await fetchUsagePages(
-            candidate.url,
-            candidate.label,
-            {
+          const { bundles, diagnostic, firstStatusCode } =
+            await fetchUsagePages(candidate.url, candidate.label, {
               includeActionItemType: candidate.includeActionItemType,
               maxPages: candidate.maxPages,
               retryWithInstanceInput: candidate.retryWithInstanceInput,
-            },
-          );
+              channelType: candidate.channelType,
+              pageSize: candidate.pageSize,
+              transactionPayload: candidate.transactionPayload,
+              customHeaders: candidate.customHeaders,
+            });
           diagnostics.push(diagnostic);
           mergeUsageList(bundles);
+
+          if (
+            candidate.label === 'v4-tx-apim' &&
+            (firstStatusCode === 401 || firstStatusCode === 403) &&
+            countUnresolvedLocations() > 0 &&
+            Date.now() - syncStartedAt < SYNC_TIME_BUDGET_MS - 3000
+          ) {
+            const cws = await acquireCwsWebToken();
+            diagnostics.push(cws.diagnostic);
+            if (cws.token) {
+              const {
+                bundles: cwsBundles,
+                diagnostic: cwsDiag,
+              } = await fetchUsagePages(
+                API_PROD_TRANSACTIONS_V4_URL,
+                'v4-tx-cws',
+                {
+                  transactionPayload: true,
+                  pageSize: TX_PAGE_SIZE,
+                  maxPages: 6,
+                  customHeaders: cwsApiHeaders(cws.token),
+                },
+              );
+              diagnostics.push(cwsDiag);
+              mergeUsageList(cwsBundles);
+            }
+          }
         } catch {
           diagnostics.push(`${candidate.label}: error`);
         }

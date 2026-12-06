@@ -91,6 +91,7 @@ function isSpecificLocation(location: string, agency: string): boolean {
   const trimmed = location.trim();
   return (
     trimmed.length > 0 &&
+    !/^Stop #\d+(?:\s*\(.+\))?$/i.test(trimmed) &&
     trimmed !== agency &&
     trimmed !== 'PRESTO' &&
     trimmed !== 'PRESTO Load'

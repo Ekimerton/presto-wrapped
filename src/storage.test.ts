@@ -356,4 +356,95 @@ describe('storage & export helpers', () => {
       ['paid-ride', 'ride'],
     ]);
   });
+
+  it('upgrades existing generic and synthetic Stop #<id> events to station names on re-sync', () => {
+    const initialSync: SyncResponse = {
+      cards: [
+        {
+          dpan: 'dpan-1',
+          fpan: '31240100001111004',
+          visibleCardNumber: '312401 0000 1111 004',
+          nickname: null,
+          status: 'ACTIVE',
+          mediaType: 'CRDNC',
+          balanceCents: 2000,
+        },
+      ],
+      events: [
+        {
+          id: 'ev-generic',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T14:20:00Z',
+          discriminator: 'Usage',
+          type: 'Fare Payment',
+          category: 'ride',
+          agency: 'Toronto Transit Commission',
+          location: 'Toronto Transit Commission',
+          amountCents: 330,
+          balanceCents: 2000,
+        },
+        {
+          id: 'ev-stop-id',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T15:20:00Z',
+          discriminator: 'Usage',
+          type: 'Fare Payment',
+          category: 'ride',
+          agency: 'Toronto Transit Commission',
+          location: 'Stop #18511 (Toronto Transit Commission)',
+          amountCents: 330,
+          balanceCents: 1670,
+        },
+      ],
+      syncedAt: '2026-12-03T16:00:00Z',
+    };
+
+    const existing = mergeDatasets(null, initialSync, false);
+
+    const upgradedSync: SyncResponse = {
+      cards: initialSync.cards,
+      events: [
+        {
+          id: 'ev-generic-new',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T14:20:00Z',
+          discriminator: 'Usage',
+          type: 'Fare Payment',
+          category: 'ride',
+          agency: 'Toronto Transit Commission',
+          location: 'DUNDAS STATION',
+          tapOnLocation: 'DUNDAS STATION',
+          tapPhase: 'tap-on',
+          amountCents: 330,
+          balanceCents: 2000,
+        },
+        {
+          id: 'ev-stop-id-new',
+          cardId: 'dpan-1',
+          cardNumber: '312401 0000 1111 004',
+          time: '2026-12-03T15:20:00Z',
+          discriminator: 'Usage',
+          type: 'Fare Payment',
+          category: 'ride',
+          agency: 'Toronto Transit Commission',
+          location: 'DUNDAS STATION',
+          tapOnLocation: 'DUNDAS STATION',
+          tapPhase: 'tap-on',
+          amountCents: 330,
+          balanceCents: 1670,
+        },
+      ],
+      syncedAt: '2026-12-04T10:00:00Z',
+    };
+
+    const merged = mergeDatasets(existing, upgradedSync, false);
+    expect(merged.events).toHaveLength(2);
+    expect(merged.events[0].location).toBe('DUNDAS STATION');
+    expect(merged.events[0].tapOnLocation).toBe('DUNDAS STATION');
+    expect(merged.events[1].location).toBe('DUNDAS STATION');
+    expect(merged.events[1].tapOnLocation).toBe('DUNDAS STATION');
+  });
 });
