@@ -2,8 +2,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { ThemeName } from 'cuelume';
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   LayoutList,
   Minus,
   Pause,
@@ -24,7 +22,6 @@ import {
 } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import { playCue, playRevealCue, SOUND_THEMES } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
@@ -122,8 +119,6 @@ export function WrappedSlideshow({
 
   const safeIndex = Math.min(slideIndex, Math.max(0, slides.length - 1));
   const currentSlide = slides[safeIndex];
-  const isFirstSlide = safeIndex === 0;
-  const isLastSlide = safeIndex >= slides.length - 1;
 
   const goNext = useCallback(
     (isAuto: boolean) => {
@@ -995,7 +990,7 @@ export function WrappedSlideshow({
       onClick={handleStageClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="flex min-h-dvh w-full flex-col justify-between bg-[radial-gradient(circle_at_50%_0%,#ffffff_0%,#f6f5f1_62%)] text-foreground"
+      className="flex min-h-dvh w-full flex-col bg-[radial-gradient(circle_at_50%_0%,#ffffff_0%,#f6f5f1_62%)] text-foreground"
       aria-label="PRESTO Wrapped slideshow"
     >
       <header
@@ -1013,32 +1008,44 @@ export function WrappedSlideshow({
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex items-center gap-2">
-            {onExit ? (
-              <Button
-                id="wrapped-exit-btn"
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-cuelume-close
-                aria-label="Back to Trip History"
-                onClick={onExit}
-                className="h-8 gap-1.5 px-2 text-xs font-semibold"
-              >
-                <ArrowLeft className="size-3.5" />
-                <span className="hidden sm:inline">History</span>
-              </Button>
-            ) : null}
-
-            <span
-              id="wrapped-slide-counter"
-              className="font-mono text-xs font-bold text-foreground tabular-nums"
-            >
-              {safeIndex + 1} / {slides.length}
-            </span>
-            <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
-              {currentSlide?.title}
-            </span>
+          <div
+            className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="group"
+            aria-label="Wrapped time period"
+          >
+            {availablePeriods.map((opt) => {
+              const active = effectivePeriod === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  id={`wrapped-period-${opt.id.replace(':', '-')}`}
+                  type="button"
+                  data-cuelume-select
+                  aria-pressed={active}
+                  onClick={() => onSelectPeriod(opt.id)}
+                  className={cn(
+                    'relative shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors',
+                    active
+                      ? 'border-primary text-primary-foreground'
+                      : 'border-border bg-card/85 text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="wrapped-period-active"
+                      className="absolute inset-0 rounded-full bg-primary"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 450,
+                        damping: 35,
+                      }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1150,82 +1157,40 @@ export function WrappedSlideshow({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {soundEnabled ? (
           <div
-            className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="hidden flex-wrap items-center justify-end gap-1 sm:flex"
             role="group"
-            aria-label="Wrapped time period"
+            aria-label="Sound theme"
           >
-            {availablePeriods.map((opt) => {
-              const active = effectivePeriod === opt.id;
+            <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">
+              Sound:
+            </span>
+            {SOUND_THEMES.map((themeOpt) => {
+              const active = soundTheme === themeOpt.id;
               return (
                 <button
-                  key={opt.id}
-                  id={`wrapped-period-${opt.id.replace(':', '-')}`}
+                  key={themeOpt.id}
+                  id={`wrapped-sound-theme-${themeOpt.id}`}
                   type="button"
-                  data-cuelume-select
                   aria-pressed={active}
-                  onClick={() => onSelectPeriod(opt.id)}
+                  onClick={() => onSelectSoundTheme(themeOpt.id)}
                   className={cn(
-                    'relative shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors',
+                    'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
                     active
-                      ? 'border-primary text-primary-foreground'
+                      ? 'border-primary/40 bg-accent text-accent-foreground'
                       : 'border-border bg-card/85 text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  {active ? (
-                    <motion.span
-                      layoutId="wrapped-period-active"
-                      className="absolute inset-0 rounded-full bg-primary"
-                      transition={{
-                        type: 'spring',
-                        stiffness: 450,
-                        damping: 35,
-                      }}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <span className="relative z-10">{opt.label}</span>
+                  {themeOpt.label}
                 </button>
               );
             })}
           </div>
-
-          {soundEnabled ? (
-            <div
-              className="hidden flex-wrap items-center gap-1 sm:flex"
-              role="group"
-              aria-label="Sound theme"
-            >
-              <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">
-                Sound:
-              </span>
-              {SOUND_THEMES.map((themeOpt) => {
-                const active = soundTheme === themeOpt.id;
-                return (
-                  <button
-                    key={themeOpt.id}
-                    id={`wrapped-sound-theme-${themeOpt.id}`}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onSelectSoundTheme(themeOpt.id)}
-                    className={cn(
-                      'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
-                      active
-                        ? 'border-primary/40 bg-accent text-accent-foreground'
-                        : 'border-border bg-card/85 text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {themeOpt.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
+        ) : null}
       </header>
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 cursor-pointer flex-col justify-center px-5 py-4 select-none sm:px-10 sm:py-6">
+      <main className="mx-auto flex w-full max-w-4xl flex-1 cursor-pointer flex-col justify-center px-5 pt-4 pb-10 select-none sm:px-10 sm:pt-6 sm:pb-12">
         <AnimatePresence mode="wait" custom={direction} initial={false}>
           <motion.div
             key={`${currentSlide?.id ?? 'empty'}-${slideRunKey}`}
@@ -1243,51 +1208,6 @@ export function WrappedSlideshow({
           </motion.div>
         </AnimatePresence>
       </main>
-
-      <footer
-        className="flex w-full items-center justify-between gap-2 border-t border-border/70 px-4 py-3 sm:px-8"
-        data-no-slide-nav
-      >
-        <Button
-          id="wrapped-prev-btn"
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isFirstSlide}
-          onClick={goPrev}
-          className="h-8 px-2.5 text-xs"
-        >
-          <ChevronLeft className="size-3.5" />
-          Back
-        </Button>
-
-        <span className="text-[11px] text-muted-foreground">
-          Tap left / right to navigate
-        </span>
-
-        <Button
-          id="wrapped-next-btn"
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => goNext(false)}
-          className="h-8 px-2.5 text-xs"
-        >
-          {isLastSlide ? (
-            <>
-              Restart
-              <RotateCcw className="size-3" />
-            </>
-          ) : (
-            <>
-              Next
-              <ChevronRight className="size-3.5" />
-            </>
-          )}
-        </Button>
-      </footer>
-
-      <Separator className="hidden" />
     </div>
   );
 }
