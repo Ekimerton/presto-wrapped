@@ -668,7 +668,7 @@ export function WrappedSlideshow({
                 When you usually ride
               </h2>
               <p className="text-xs text-muted-foreground sm:text-sm">
-                Hour-by-hour taps across TTC service hours (6 AM–2 AM)
+                Hour-by-hour taps across TTC service hours (6 AM–2 AM ET)
               </p>
             </div>
 

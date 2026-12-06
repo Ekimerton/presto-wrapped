@@ -1,3 +1,10 @@
+import {
+  formatCalendarDayKey,
+  formatCalendarMonthKey,
+  formatEasternTime,
+  formatMinutesOfDay,
+  getEasternDateParts,
+} from './lib/easternTime.ts';
 import type { PrestoEvent } from './types.ts';
 
 export type WrappedPeriod = 'last-12m' | 'all' | `year:${number}`;
@@ -658,16 +665,11 @@ function inferSubwayLines(ev: PrestoEvent): string[] {
 }
 
 function toLocalDayKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return getEasternDateParts(date).dayKey;
 }
 
 function toLocalMonthKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
+  return getEasternDateParts(date).monthKey;
 }
 
 function parseDayKeyToUtcMs(dayKey: string): number {
@@ -676,29 +678,15 @@ function parseDayKeyToUtcMs(dayKey: string): number {
 }
 
 function formatDateFromDayKey(dayKey: string): string {
-  const [y, m, d] = dayKey.split('-').map(Number);
-  const local = new Date(y, m - 1, d);
-  return new Intl.DateTimeFormat('en-CA', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(local);
+  return formatCalendarDayKey(dayKey);
 }
 
 function formatMonthLabel(monthKey: string, singleYear: boolean): string {
-  const [y, m] = monthKey.split('-').map(Number);
-  const date = new Date(y, m - 1, 1);
-  return new Intl.DateTimeFormat('en-CA', {
-    month: 'short',
-    ...(singleYear ? {} : { year: 'numeric' }),
-  }).format(date);
+  return formatCalendarMonthKey(monthKey, singleYear);
 }
 
 function formatTapTime(date: Date): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(date);
+  return formatEasternTime(date);
 }
 
 function formatHourShortLabel(hour: number): string {
@@ -719,8 +707,7 @@ function computeAverageTimeOfDayLabel(dates: Date[]): string | null {
   let wrappedSum = 0;
 
   for (const d of dates) {
-    const h = d.getHours();
-    const m = d.getMinutes();
+    const { hour: h, minute: m } = getEasternDateParts(d);
     const mins = h * 60 + m;
     const theta = (mins / 1440) * 2 * Math.PI;
     sinSum += Math.sin(theta);
@@ -738,8 +725,7 @@ function computeAverageTimeOfDayLabel(dates: Date[]): string | null {
     avgMins = Math.round(wrappedSum / dates.length) % 1440;
   }
 
-  const refDate = new Date(2000, 0, 1, Math.floor(avgMins / 60), avgMins % 60);
-  return formatTapTime(refDate);
+  return formatMinutesOfDay(avgMins);
 }
 
 function matchesPeriod(
@@ -757,7 +743,7 @@ function matchesPeriod(
   }
   if (period.startsWith('year:')) {
     const targetYear = Number(period.slice(5));
-    return new Date(ts).getFullYear() === targetYear;
+    return getEasternDateParts(new Date(ts)).year === targetYear;
   }
   return true;
 }
@@ -883,7 +869,11 @@ export function getAvailableWrappedPeriods(
   };
 
   const years = Array.from(
-    new Set(usageEvents.map((e) => new Date(Date.parse(e.time)).getFullYear())),
+    new Set(
+      usageEvents.map(
+        (e) => getEasternDateParts(new Date(Date.parse(e.time))).year,
+      ),
+    ),
   ).sort((a, b) => b - a);
 
   const options: WrappedPeriodOption[] = [
@@ -923,13 +913,14 @@ export function getDefaultWrappedPeriod(
       Number.isFinite(Date.parse(e.time)),
   );
 
-  const thisYear = now.getFullYear();
+  const nowParts = getEasternDateParts(now);
+  const thisYear = nowParts.year;
   const lastYear = thisYear - 1;
 
   const hasThisYear = usageEvents.some((e) =>
     matchesPeriod(e, `year:${thisYear}`, nowMs),
   );
-  if (now.getMonth() >= 10 && hasThisYear) {
+  if (nowParts.month >= 11 && hasThisYear) {
     return `year:${thisYear}`;
   }
 
@@ -1432,7 +1423,7 @@ export function computeWrappedSummary(
   const weekdayCounts = new Map<number, number>();
   let weekendTrips = 0;
   for (const t of trips) {
-    const wd = t.startDate.getDay();
+    const wd = getEasternDateParts(t.startDate).dayIndex;
     weekdayCounts.set(wd, (weekdayCounts.get(wd) ?? 0) + 1);
     if (wd === 0 || wd === 6) weekendTrips += 1;
   }
@@ -1471,7 +1462,7 @@ export function computeWrappedSummary(
     if (!Number.isFinite(ts)) continue;
     const d = new Date(ts);
     tapDates.push(d);
-    const hr = d.getHours();
+    const hr = getEasternDateParts(d).hour;
     hourCounts.set(hr, (hourCounts.get(hr) ?? 0) + 1);
 
     if (hr >= 5 && hr < 11) {
@@ -1676,17 +1667,15 @@ export function computeWrappedSummary(
     null;
 
   if (usagesAsc.length > 0) {
-    const parsedTaps = usagesAsc
-      .map((ev) => {
-        const ts = Date.parse(ev.time);
-        const date = new Date(ts);
-        const h = date.getHours();
-        const m = date.getMinutes();
-        const mins = h * 60 + m;
-        const wrappedMins = (h < 4 ? h + 24 : h) * 60 + m;
-        return { ev, date, h, mins, wrappedMins, info: getTapDisplayInfo(ev) };
-      })
-      .filter((x) => Number.isFinite(x.date.getTime()));
+    const parsedTaps = usagesAsc.flatMap((ev) => {
+      const ts = Date.parse(ev.time);
+      if (!Number.isFinite(ts)) return [];
+      const date = new Date(ts);
+      const { hour: h, minute: m } = getEasternDateParts(date);
+      const mins = h * 60 + m;
+      const wrappedMins = (h < 4 ? h + 24 : h) * 60 + m;
+      return [{ ev, date, h, mins, wrappedMins, info: getTapDisplayInfo(ev) }];
+    });
 
     const daytimePool = parsedTaps.filter((x) => x.h >= 4);
     const earliestPool = daytimePool.length > 0 ? daytimePool : parsedTaps;

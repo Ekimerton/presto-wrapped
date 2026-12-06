@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import {
+  easternWallClockToDate,
+  easternWallClockToIso,
+  formatEasternFullTimestamp,
+  formatEasternTime,
+} from './lib/easternTime.ts';
 import type { PrestoEvent } from './types.ts';
 import {
   classifyTransitMode,
@@ -31,7 +37,7 @@ function localIso(
   hour: number,
   minute = 0,
 ): string {
-  return new Date(year, month1to12 - 1, day, hour, minute, 0, 0).toISOString();
+  return easternWallClockToIso(year, month1to12, day, hour, minute);
 }
 
 describe('wrappedStats', () => {
@@ -42,30 +48,42 @@ describe('wrappedStats', () => {
     ];
 
     expect(
-      getDefaultWrappedPeriod(events2025And2026, new Date(2026, 11, 4, 12, 0)),
+      getDefaultWrappedPeriod(
+        events2025And2026,
+        easternWallClockToDate(2026, 12, 4, 12, 0),
+      ),
     ).toBe('year:2026');
 
     expect(
-      getDefaultWrappedPeriod(events2025And2026, new Date(2026, 1, 15, 12, 0)),
+      getDefaultWrappedPeriod(
+        events2025And2026,
+        easternWallClockToDate(2026, 2, 15, 12, 0),
+      ),
     ).toBe('year:2025');
 
     const recentOnly2026 = [
       makeEvent({ id: 'c', time: localIso(2026, 2, 10, 8, 30) }),
     ];
     expect(
-      getDefaultWrappedPeriod(recentOnly2026, new Date(2026, 2, 1, 12, 0)),
+      getDefaultWrappedPeriod(
+        recentOnly2026,
+        easternWallClockToDate(2026, 3, 1, 12, 0),
+      ),
     ).toBe('last-12m');
 
     const oldOnly2023 = [
       makeEvent({ id: 'd', time: localIso(2023, 6, 1, 8, 30) }),
     ];
     expect(
-      getDefaultWrappedPeriod(oldOnly2023, new Date(2026, 2, 1, 12, 0)),
+      getDefaultWrappedPeriod(
+        oldOnly2023,
+        easternWallClockToDate(2026, 3, 1, 12, 0),
+      ),
     ).toBe('all');
 
     const periods = getAvailableWrappedPeriods(
       events2025And2026,
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
     expect(periods.map((p) => p.id)).toEqual([
       'last-12m',
@@ -124,7 +142,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     expect(summary.totalTrips).toBe(2);
@@ -216,7 +234,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     expect(summary.totalTrips).toBe(7);
@@ -297,7 +315,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     const byId = Object.fromEntries(
@@ -376,7 +394,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     expect(summary.topSubwayStations).toHaveLength(5);
@@ -418,7 +436,7 @@ describe('wrappedStats', () => {
     const midnightSummary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
     expect(midnightSummary.avgTimeOfDayLabel).toMatch(/12:00/);
 
@@ -439,7 +457,7 @@ describe('wrappedStats', () => {
     const bucketSummary = computeWrappedSummary(
       bucketEvents,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
     const byBucket = Object.fromEntries(
       bucketSummary.timeOfDayBuckets.map((b) => [b.id, b.taps]),
@@ -472,7 +490,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     expect(summary.hourlyBreakdown).toHaveLength(20);
@@ -522,7 +540,7 @@ describe('wrappedStats', () => {
     const empty = computeWrappedSummary(
       [],
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
     expect(empty.totalTrips).toBe(0);
     expect(empty.totalTaps).toBe(0);
@@ -537,7 +555,7 @@ describe('wrappedStats', () => {
     const loadSummary = computeWrappedSummary(
       loadsOnly,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
     expect(loadSummary.totalTrips).toBe(0);
     expect(loadSummary.totalTaps).toBe(0);
@@ -586,7 +604,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     expect(summary.totalTrips).toBe(1);
@@ -930,7 +948,7 @@ describe('wrappedStats', () => {
     const summary = computeWrappedSummary(
       events,
       'year:2026',
-      new Date(2026, 11, 4, 12, 0),
+      easternWallClockToDate(2026, 12, 4, 12, 0),
     );
 
     expect(summary.totalTaps).toBe(9);
@@ -1182,5 +1200,69 @@ describe('wrappedStats', () => {
         `Expected GO Train station "${railStation}" to classify as go-train`,
       ).toBe('go-train');
     }
+  });
+
+  it('always evaluates and formats raw UTC timestamps in Eastern Time (EST/EDT) regardless of host timezone', () => {
+    const winterMorningUtc = '2026-01-15T13:30:00.000Z'; // 8:30 a.m. EST (Thu Jan 15)
+    const summerMorningUtc = '2026-07-15T12:30:00.000Z'; // 8:30 a.m. EDT (Wed Jul 15)
+    const lateNightCrossoverUtc = '2026-01-16T04:15:00.000Z'; // 11:15 p.m. EST on Jan 15
+
+    const events: PrestoEvent[] = [
+      makeEvent({
+        id: 'utc-winter',
+        time: winterMorningUtc,
+        location: 'ST GEORGE STATION',
+        tapOnLocation: 'ST GEORGE STATION',
+      }),
+      makeEvent({
+        id: 'utc-summer',
+        time: summerMorningUtc,
+        location: 'SPADINA STATION',
+        tapOnLocation: 'SPADINA STATION',
+      }),
+      makeEvent({
+        id: 'utc-late-est',
+        time: lateNightCrossoverUtc,
+        location: 'OSGOODE STATION',
+        tapOnLocation: 'OSGOODE STATION',
+      }),
+    ];
+
+    const summary = computeWrappedSummary(
+      events,
+      'year:2026',
+      easternWallClockToDate(2026, 12, 4, 12, 0),
+    );
+
+    const byHour = Object.fromEntries(
+      summary.hourlyBreakdown.map((b) => [b.hour, b.taps]),
+    );
+    expect(byHour[8]).toBe(2);
+    expect(byHour[23]).toBe(1);
+    expect(summary.peakHourLabel).toBe('8 AM–9 AM');
+
+    const byWeekday = Object.fromEntries(
+      summary.weekdayBreakdown.map((d) => [d.label, d.trips]),
+    );
+    // Two taps fall on Thu Jan 15 (8:30 AM & 11:15 PM EST) and one on Wed Jul 15 (8:30 AM EDT)
+    expect(byWeekday.Thu).toBe(2);
+    expect(byWeekday.Wed).toBe(1);
+    expect(summary.activeDays).toBe(2);
+
+    expect(summary.earliestTap?.timeLabel).toMatch(/8:30/);
+    expect(summary.latestTap?.timeLabel).toMatch(/11:15/);
+    expect(summary.latestTap?.date).toBe('Jan 15, 2026');
+    expect(summary.busiestDay?.date).toBe('Jan 15, 2026');
+    expect(summary.busiestDay?.taps).toBe(2);
+
+    expect(
+      formatEasternTime(new Date(winterMorningUtc), { includeZone: true }),
+    ).toBe('8:30 a.m. EST');
+    expect(
+      formatEasternTime(new Date(summerMorningUtc), { includeZone: true }),
+    ).toBe('8:30 a.m. EDT');
+    expect(formatEasternFullTimestamp(new Date(lateNightCrossoverUtc))).toBe(
+      'Jan 15, 2026, 11:15 p.m. EST',
+    );
   });
 });

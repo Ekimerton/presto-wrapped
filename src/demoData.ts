@@ -1,10 +1,15 @@
+import {
+  easternWallClockToIso,
+  getEasternDateParts,
+  shiftCalendarDayKey,
+} from './lib/easternTime.ts';
 import type { StoredDataset } from './types.ts';
 
 function isoDaysAgo(daysAgo: number, hour: number, minute: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  d.setHours(hour, minute, 0, 0);
-  return d.toISOString();
+  const nowParts = getEasternDateParts(new Date());
+  const targetDayKey = shiftCalendarDayKey(nowParts.dayKey, -daysAgo);
+  const [year, month, day] = targetDayKey.split('-').map(Number);
+  return easternWallClockToIso(year, month, day, hour, minute);
 }
 
 function isoInYearMonth(
@@ -14,12 +19,12 @@ function isoInYearMonth(
   hour: number,
   minute: number,
 ): string {
-  const now = new Date();
-  const targetYear = now.getFullYear() + yearOffset;
-  const maxMonth = yearOffset === 0 ? Math.max(0, now.getMonth() - 1) : 11;
-  const safeMonth = Math.min(month0, maxMonth);
+  const nowParts = getEasternDateParts(new Date());
+  const targetYear = nowParts.year + yearOffset;
+  const maxMonth0 = yearOffset === 0 ? Math.max(0, nowParts.month - 2) : 11;
+  const safeMonth1to12 = Math.min(month0, maxMonth0) + 1;
   const clampedDay = Math.min(day, 28);
-  return new Date(targetYear, safeMonth, clampedDay, hour, minute, 0, 0).toISOString();
+  return easternWallClockToIso(targetYear, safeMonth1to12, clampedDay, hour, minute);
 }
 
 export function createDemoDataset(): StoredDataset {

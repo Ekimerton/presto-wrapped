@@ -730,7 +730,7 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                 <CardHeader className="px-4 pb-0">
                   <CardTitle className="text-sm font-bold">Time of Day</CardTitle>
                   <CardDescription className="text-xs">
-                    Hour-by-hour taps across TTC service hours (6 AM–2 AM)
+                    Hour-by-hour taps across TTC service hours (6 AM–2 AM ET)
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3 px-4">

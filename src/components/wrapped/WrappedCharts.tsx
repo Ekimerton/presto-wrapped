@@ -313,7 +313,7 @@ export function TimeOfDayChart({
               Peak hour
             </span>
           ) : null}
-          <span>TTC service hours: 6 AM–2 AM</span>
+          <span>TTC service hours: 6 AM–2 AM ET</span>
         </div>
         {overnightTaps > 0 ? (
           <span className="font-mono tabular-nums">

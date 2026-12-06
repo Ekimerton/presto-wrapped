@@ -1,4 +1,11 @@
 import { useState } from 'react';
+import {
+  formatCalendarDayHeader,
+  formatEasternFullTimestamp,
+  formatEasternTime,
+  getEasternDateParts,
+  shiftCalendarDayKey,
+} from '../lib/easternTime.ts';
 import { maskCardNumber } from '../storage.ts';
 import type { PrestoEvent } from '../types.ts';
 
@@ -59,46 +66,35 @@ function formatDayLabel(iso: string): { dayKey: string; label: string } {
   if (Number.isNaN(date.getTime())) {
     return { dayKey: iso.slice(0, 10), label: iso.slice(0, 10) };
   }
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  const dayKey = `${yyyy}-${mm}-${dd}`;
+  const parts = getEasternDateParts(date);
+  const nowParts = getEasternDateParts(new Date());
+  const todayKey = nowParts.dayKey;
+  const yestKey = shiftCalendarDayKey(todayKey, -1);
 
-  const now = new Date();
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const yest = new Date(now);
-  yest.setDate(now.getDate() - 1);
-  const yestKey = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+  if (parts.dayKey === todayKey) return { dayKey: parts.dayKey, label: 'Today' };
+  if (parts.dayKey === yestKey) {
+    return { dayKey: parts.dayKey, label: 'Yesterday' };
+  }
 
-  if (dayKey === todayKey) return { dayKey, label: 'Today' };
-  if (dayKey === yestKey) return { dayKey, label: 'Yesterday' };
-
-  const label = new Intl.DateTimeFormat('en-CA', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
-  }).format(date);
-
-  return { dayKey, label };
+  return {
+    dayKey: parts.dayKey,
+    label: formatCalendarDayHeader(
+      parts.dayKey,
+      parts.year !== nowParts.year,
+    ),
+  };
 }
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('en-CA', {
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(date);
+  return formatEasternTime(date, { includeZone: true });
 }
 
 function formatFullTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('en-CA', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
+  return formatEasternFullTimestamp(date);
 }
 
 function formatAmountDisplay(ev: PrestoEvent): {
