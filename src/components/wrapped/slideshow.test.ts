@@ -58,6 +58,8 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
     leastPopularMonth: null,
     weekdayBreakdown: [],
     busiestWeekday: null,
+    hourlyBreakdown: [],
+    overnightTaps: 0,
     timeOfDayBuckets: [],
     avgTimeOfDayLabel: '9:15 a.m.',
     peakHourLabel: '9 AM–10 AM',

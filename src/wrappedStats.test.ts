@@ -457,6 +457,54 @@ describe('wrappedStats', () => {
     expect(bucketSum).toBe(bucketSummary.totalTaps);
   });
 
+  it('computes hour-by-hour TTC operating-hours buckets (6 AM–2 AM) and tracks Blue Night overnight taps', () => {
+    const events: PrestoEvent[] = [
+      makeEvent({ id: 'h-6am', time: localIso(2026, 9, 4, 6, 15) }),
+      makeEvent({ id: 'h-8am-1', time: localIso(2026, 9, 4, 8, 30) }),
+      makeEvent({ id: 'h-8am-2', time: localIso(2026, 9, 4, 8, 45) }),
+      makeEvent({ id: 'h-5pm', time: localIso(2026, 9, 4, 17, 20) }),
+      makeEvent({ id: 'h-12am', time: localIso(2026, 9, 5, 0, 15) }),
+      makeEvent({ id: 'h-1am', time: localIso(2026, 9, 5, 1, 25) }),
+      makeEvent({ id: 'h-3am-bn', time: localIso(2026, 9, 5, 3, 10) }),
+      makeEvent({ id: 'h-5am-bn', time: localIso(2026, 9, 5, 5, 30) }),
+    ];
+
+    const summary = computeWrappedSummary(
+      events,
+      'year:2026',
+      new Date(2026, 11, 4, 12, 0),
+    );
+
+    expect(summary.hourlyBreakdown).toHaveLength(20);
+    expect(summary.hourlyBreakdown[0]).toMatchObject({
+      hour: 6,
+      label: '6 AM',
+      range: '6 AM–7 AM',
+      taps: 1,
+    });
+    expect(summary.hourlyBreakdown[19]).toMatchObject({
+      hour: 1,
+      label: '1 AM',
+      range: '1 AM–2 AM',
+      taps: 1,
+    });
+
+    const byHour = Object.fromEntries(
+      summary.hourlyBreakdown.map((b) => [b.hour, b.taps]),
+    );
+    expect(byHour[6]).toBe(1);
+    expect(byHour[8]).toBe(2);
+    expect(byHour[17]).toBe(1);
+    expect(byHour[0]).toBe(1);
+    expect(byHour[1]).toBe(1);
+    expect(summary.overnightTaps).toBe(2);
+
+    const hourlySum = summary.hourlyBreakdown.reduce((s, b) => s + b.taps, 0);
+    expect(hourlySum + summary.overnightTaps).toBe(summary.totalTaps);
+    expect(summary.peakHourLabel).toBe('8 AM–9 AM');
+    expect(summary.peakHourTrips).toBe(2);
+  });
+
   it('returns clean zeroed summary for empty or loads-only datasets without NaN', () => {
     const loadsOnly: PrestoEvent[] = [
       makeEvent({

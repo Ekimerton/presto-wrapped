@@ -46,6 +46,18 @@ export interface WeekdayBucket {
   trips: number;
 }
 
+export const TTC_SERVICE_HOURS = [
+  6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1,
+] as const;
+
+export interface HourlyTapBucket {
+  hour: number;
+  label: string;
+  range: string;
+  taps: number;
+  sharePct: number;
+}
+
 export interface TimeOfDayBucket {
   id: 'early-day' | 'mid-day' | 'evening' | 'late';
   label: string;
@@ -91,6 +103,8 @@ export interface WrappedSummary {
   leastPopularMonth: MonthBucket | null;
   weekdayBreakdown: WeekdayBucket[];
   busiestWeekday: WeekdayBucket | null;
+  hourlyBreakdown: HourlyTapBucket[];
+  overnightTaps: number;
   timeOfDayBuckets: TimeOfDayBucket[];
   avgTimeOfDayLabel: string | null;
   peakHourLabel: string | null;
@@ -687,13 +701,14 @@ function formatTapTime(date: Date): string {
   }).format(date);
 }
 
+function formatHourShortLabel(hour: number): string {
+  const wrapped = ((hour % 24) + 24) % 24;
+  const h12 = wrapped % 12 === 0 ? 12 : wrapped % 12;
+  return `${h12} ${wrapped < 12 ? 'AM' : 'PM'}`;
+}
+
 function formatHourRangeLabel(hour: number): string {
-  const fmt = (h: number) => {
-    const wrapped = ((h % 24) + 24) % 24;
-    const h12 = wrapped % 12 === 0 ? 12 : wrapped % 12;
-    return `${h12} ${wrapped < 12 ? 'AM' : 'PM'}`;
-  };
-  return `${fmt(hour)}–${fmt(hour + 1)}`;
+  return `${formatHourShortLabel(hour)}–${formatHourShortLabel(hour + 1)}`;
 }
 
 function computeAverageTimeOfDayLabel(dates: Date[]): string | null {
@@ -1505,9 +1520,25 @@ export function computeWrappedSummary(
     },
   ];
 
+  const hourlyBreakdown: HourlyTapBucket[] = TTC_SERVICE_HOURS.map((hour) => {
+    const taps = hourCounts.get(hour) ?? 0;
+    return {
+      hour,
+      label: formatHourShortLabel(hour),
+      range: formatHourRangeLabel(hour),
+      taps,
+      sharePct: totalTaps > 0 ? Math.round((taps / totalTaps) * 100) : 0,
+    };
+  });
+  const overnightTaps = [2, 3, 4, 5].reduce(
+    (sum, hr) => sum + (hourCounts.get(hr) ?? 0),
+    0,
+  );
+
   let peakHour: number | null = null;
   let peakHourTrips = 0;
-  for (const [hr, count] of hourCounts.entries()) {
+  for (const hr of [...TTC_SERVICE_HOURS, 2, 3, 4, 5]) {
+    const count = hourCounts.get(hr) ?? 0;
     if (count > peakHourTrips) {
       peakHourTrips = count;
       peakHour = hr;
@@ -1725,6 +1756,8 @@ export function computeWrappedSummary(
     leastPopularMonth,
     weekdayBreakdown,
     busiestWeekday,
+    hourlyBreakdown,
+    overnightTaps,
     timeOfDayBuckets,
     avgTimeOfDayLabel,
     peakHourLabel,

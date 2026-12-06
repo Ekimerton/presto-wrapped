@@ -14,9 +14,9 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart.tsx';
 import type {
+  HourlyTapBucket,
   ModeBreakdownItem,
   MonthBucket,
-  TimeOfDayBucket,
   TransitModeId,
   WeekdayBucket,
 } from '@/wrappedStats.ts';
@@ -196,14 +196,26 @@ const todChartConfig: ChartConfig = {
   taps: { label: 'Taps', color: 'var(--chart-2)' },
 };
 
+const VISIBLE_HOUR_TICKS = new Set([
+  '6 AM',
+  '9 AM',
+  '12 PM',
+  '3 PM',
+  '6 PM',
+  '9 PM',
+  '12 AM',
+]);
+
 export function TimeOfDayChart({
-  buckets,
+  hours,
+  overnightTaps = 0,
   periodKey,
   replayKey,
   immediate = false,
   expanded = false,
 }: {
-  buckets: TimeOfDayBucket[];
+  hours: HourlyTapBucket[];
+  overnightTaps?: number;
   periodKey: string;
   replayKey: number;
   immediate?: boolean;
@@ -214,11 +226,11 @@ export function TimeOfDayChart({
   const prefersReducedMotion = useReducedMotion();
   const shouldRenderChart = immediate || isInView;
 
-  const maxTaps = Math.max(0, ...buckets.map((b) => b.taps));
-  const chartHeightClass = expanded ? 'h-[235px] sm:h-[275px]' : 'h-[185px]';
+  const maxTaps = Math.max(0, ...hours.map((b) => b.taps));
+  const chartHeightClass = expanded ? 'h-[235px] sm:h-[275px]' : 'h-[190px]';
 
   return (
-    <div className="flex flex-col gap-3" ref={containerRef}>
+    <div className="flex flex-col gap-2.5" ref={containerRef}>
       {shouldRenderChart ? (
         <ChartContainer
           config={todChartConfig}
@@ -226,7 +238,8 @@ export function TimeOfDayChart({
         >
           <BarChart
             key={`tod-${periodKey}-${replayKey}`}
-            data={buckets}
+            data={hours}
+            barCategoryGap="14%"
             margin={{ top: 8, right: 8, left: 0, bottom: 2 }}
           >
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
@@ -234,8 +247,11 @@ export function TimeOfDayChart({
               dataKey="label"
               tickLine={false}
               axisLine={false}
-              fontSize={11.5}
+              fontSize={10.5}
               interval={0}
+              tickFormatter={(value: string) =>
+                VISIBLE_HOUR_TICKS.has(value) ? value : ''
+              }
             />
             <YAxis
               width={28}
@@ -247,12 +263,11 @@ export function TimeOfDayChart({
             <ChartTooltip
               cursor={{ fill: 'rgba(30, 107, 58, 0.06)' }}
               content={({ active, payload }) => (
-                <WrappedChartTooltip<TimeOfDayBucket>
+                <WrappedChartTooltip<HourlyTapBucket>
                   active={active}
                   payload={payload}
                   render={(b) => ({
-                    title: b.label,
-                    subtitle: b.range,
+                    title: b.range,
                     metric: `${b.taps} ${b.taps === 1 ? 'tap' : 'taps'} (${b.sharePct}%)`,
                   })}
                 />
@@ -260,15 +275,15 @@ export function TimeOfDayChart({
             />
             <Bar
               dataKey="taps"
-              radius={[6, 6, 0, 0]}
-              maxBarSize={expanded ? 58 : 44}
+              radius={[4, 4, 0, 0]}
+              maxBarSize={expanded ? 28 : 22}
               isAnimationActive={!prefersReducedMotion}
               animationDuration={3000}
               animationEasing="ease-out"
             >
-              {buckets.map((b) => (
+              {hours.map((b) => (
                 <Cell
-                  key={b.id}
+                  key={b.hour}
                   fill={b.taps === maxTaps && maxTaps > 0 ? '#1e6b3a' : '#7fb491'}
                 />
               ))}
@@ -279,33 +294,25 @@ export function TimeOfDayChart({
         <div className={`w-full ${chartHeightClass}`} aria-hidden="true" />
       )}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {buckets.map((bucket, idx) => (
-          <div
-            key={bucket.id}
-            data-bucket={bucket.id}
-            className="flex flex-col gap-0.5 rounded-md border border-border bg-secondary/40 px-2.5 py-2"
-          >
-            <span className="text-[11px] font-semibold text-foreground">
-              {bucket.label}
-            </span>
-            <span className="text-[10.5px] text-muted-foreground">
-              {bucket.range}
-            </span>
-            <div className="mt-0.5 flex items-baseline gap-1 text-xs">
-              <AnimatedNumber
-                value={bucket.taps}
-                delay={idx * 0.05}
-                immediate={immediate}
-                replayKey={replayKey}
-                className="font-bold text-foreground"
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-3">
+          {maxTaps > 0 ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-xs bg-[#1e6b3a]"
+                aria-hidden="true"
               />
-              <span className="font-mono text-[11px] text-muted-foreground">
-                ({bucket.sharePct}%)
-              </span>
-            </div>
-          </div>
-        ))}
+              Peak hour
+            </span>
+          ) : null}
+          <span>TTC service hours: 6 AM–2 AM</span>
+        </div>
+        {overnightTaps > 0 ? (
+          <span className="font-mono tabular-nums">
+            Blue Night (2 AM–6 AM): {overnightTaps}{' '}
+            {overnightTaps === 1 ? 'tap' : 'taps'}
+          </span>
+        ) : null}
       </div>
     </div>
   );

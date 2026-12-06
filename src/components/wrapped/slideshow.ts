@@ -113,7 +113,7 @@ export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] 
     {
       id: 'time-of-day',
       eyebrow: 'Daily Rhythm',
-      title: 'Average Tap Time & Window',
+      title: 'Hourly Riding Pattern',
     },
     {
       id: 'months',

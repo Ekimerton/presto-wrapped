@@ -672,6 +672,9 @@ export function WrappedSlideshow({
               <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
                 When you usually ride
               </h2>
+              <p className="text-xs text-muted-foreground sm:text-sm">
+                Hour-by-hour taps across TTC service hours (6 AM–2 AM)
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -699,7 +702,8 @@ export function WrappedSlideshow({
             </div>
 
             <TimeOfDayChart
-              buckets={summary.timeOfDayBuckets}
+              hours={summary.hourlyBreakdown}
+              overnightTaps={summary.overnightTaps}
               periodKey={`${periodKey}-slide`}
               replayKey={slideRunKey}
               immediate

@@ -730,7 +730,7 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                 <CardHeader className="px-4 pb-0">
                   <CardTitle className="text-sm font-bold">Time of Day</CardTitle>
                   <CardDescription className="text-xs">
-                    Taps by Early Day, Mid Day, Evening, and Late
+                    Hour-by-hour taps across TTC service hours (6 AM–2 AM)
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3 px-4">
@@ -750,7 +750,7 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                       <span className="font-mono text-[15px] font-bold text-foreground tabular-nums">
                         {summary.peakHourLabel
                           ? `${summary.peakHourLabel} (${summary.peakHourTrips} ${
-                              summary.peakHourTrips === 1 ? 'trip' : 'trips'
+                              summary.peakHourTrips === 1 ? 'tap' : 'taps'
                             })`
                           : '—'}
                       </span>
@@ -758,7 +758,8 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                   </div>
 
                   <TimeOfDayChart
-                    buckets={summary.timeOfDayBuckets}
+                    hours={summary.hourlyBreakdown}
+                    overnightTaps={summary.overnightTaps}
                     periodKey={effectivePeriod}
                     replayKey={replayKey}
                   />
