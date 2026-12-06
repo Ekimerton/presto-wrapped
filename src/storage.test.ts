@@ -447,4 +447,242 @@ describe('storage & export helpers', () => {
     expect(merged.events[1].location).toBe('DUNDAS STATION');
     expect(merged.events[1].tapOnLocation).toBe('DUNDAS STATION');
   });
+
+  it('collapses legacy numeric type (14/16) duplicates regardless of order and preserves resolved names on loadStoredDataset and mergeDatasets', () => {
+    const legacyTransfer: PrestoEvent = {
+      id: 'legacy-16',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T08:15:00Z',
+      discriminator: 'Usage',
+      type: '16',
+      category: 'ride',
+      agency: 'York Region Transit',
+      location: 'York Region Transit',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '17254' },
+      amountCents: 0,
+      balanceCents: 2000,
+    };
+    const resolvedTransfer: PrestoEvent = {
+      id: 'resolved-16',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T08:15:00Z',
+      discriminator: 'Usage',
+      type: 'Transfer',
+      category: 'transfer',
+      agency: 'York Region Transit',
+      location: 'FINCH GO BUS TERMINAL PLATFORM 12',
+      tapOnLocation: 'FINCH GO BUS TERMINAL PLATFORM 12',
+      tapPhase: 'tap-on',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '17254' },
+      amountCents: 0,
+      balanceCents: 2000,
+    };
+
+    const legacyFare: PrestoEvent = {
+      id: 'legacy-14',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T17:30:00Z',
+      discriminator: 'Usage',
+      type: '14',
+      category: 'ride',
+      agency: 'York Region Transit',
+      location: 'Stop #18511 (York Region Transit)',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+      amountCents: 388,
+      balanceCents: 1612,
+    };
+    const resolvedFare: PrestoEvent = {
+      id: 'resolved-14',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T17:30:00Z',
+      discriminator: 'Usage',
+      type: 'Fare Payment',
+      category: 'ride',
+      agency: 'York Region Transit',
+      location: 'ESNA PARK DR STOP # 1319',
+      tapOnLocation: 'ESNA PARK DR STOP # 1319',
+      tapPhase: 'tap-on',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+      amountCents: 388,
+      balanceCents: 1612,
+    };
+
+    const card = {
+      dpan: 'dpan-1',
+      fpan: '31240100001111004',
+      visibleCardNumber: '312401 0000 1111 004',
+      nickname: null,
+      status: 'ACTIVE',
+      mediaType: 'CRDNC',
+      balanceCents: 1612,
+    };
+
+    // Put resolved copy BEFORE legacy numeric copy to verify richness scoring picks resolved copy either way
+    saveStoredDataset({
+      cards: [card],
+      events: [resolvedFare, legacyFare, resolvedTransfer, legacyTransfer],
+      syncedAt: '2026-12-02T10:00:00Z',
+      isDemo: false,
+    });
+
+    const healed = loadStoredDataset();
+    expect(healed?.events).toHaveLength(2);
+    expect(healed?.events[0].location).toBe('ESNA PARK DR STOP # 1319');
+    expect(healed?.events[0].type).toBe('Fare Payment');
+    expect(healed?.events[1].location).toBe('FINCH GO BUS TERMINAL PLATFORM 12');
+    expect(healed?.events[1].type).toBe('Transfer');
+    expect(healed?.events[1].category).toBe('transfer');
+
+    // Verify mergeDatasets also collapses legacy numeric cached event against incoming named event
+    const merged = mergeDatasets(
+      {
+        cards: [card],
+        events: [legacyTransfer, legacyFare],
+        syncedAt: '2026-12-01T20:00:00Z',
+        isDemo: false,
+      },
+      {
+        cards: [card],
+        events: [resolvedTransfer, resolvedFare],
+        syncedAt: '2026-12-02T12:00:00Z',
+      },
+      false,
+    );
+    expect(merged.events).toHaveLength(2);
+    expect(merged.events[0].location).toBe('ESNA PARK DR STOP # 1319');
+    expect(merged.events[1].location).toBe('FINCH GO BUS TERMINAL PLATFORM 12');
+  });
+
+  it('merges same-card/time/balance twins when amountCents differed between tripPrice and deductedFare', () => {
+    const preMigrationEvent: PrestoEvent = {
+      id: 'pre-mig',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T18:00:00Z',
+      discriminator: 'Usage',
+      type: '14',
+      category: 'ride',
+      agency: 'York Region Transit',
+      location: 'York Region Transit',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+      amountCents: 55,
+      balanceCents: 1557,
+    };
+    const postMigrationEvent: PrestoEvent = {
+      id: 'post-mig',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T18:00:00Z',
+      discriminator: 'Usage',
+      type: 'Fare Payment',
+      category: 'transfer',
+      agency: 'York Region Transit',
+      location: 'ESNA PARK DR STOP # 1319',
+      tapOnLocation: 'ESNA PARK DR STOP # 1319',
+      tapPhase: 'tap-on',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+      amountCents: 0,
+      balanceCents: 1557,
+    };
+
+    const card = {
+      dpan: 'dpan-1',
+      fpan: '31240100001111004',
+      visibleCardNumber: '312401 0000 1111 004',
+      nickname: null,
+      status: 'ACTIVE',
+      mediaType: 'CRDNC',
+      balanceCents: 1557,
+    };
+
+    saveStoredDataset({
+      cards: [card],
+      events: [preMigrationEvent, postMigrationEvent],
+      syncedAt: '2026-12-02T12:00:00Z',
+      isDemo: false,
+    });
+
+    const loaded = loadStoredDataset();
+    expect(loaded?.events).toHaveLength(1);
+    expect(loaded?.events[0].location).toBe('ESNA PARK DR STOP # 1319');
+    expect(loaded?.events[0].amountCents).toBe(0);
+    expect(loaded?.events[0].category).toBe('transfer');
+    expect(loaded?.events[0].type).toBe('Fare Payment');
+  });
+
+  it('backfills unresolved Stop #<id> events from learned (agency, locationId) mappings in loadStoredDataset and mergeDatasets', () => {
+    const oldUnresolved: PrestoEvent = {
+      id: 'old-2024',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2024-06-15T09:00:00Z',
+      discriminator: 'Usage',
+      type: 'Fare Payment',
+      category: 'ride',
+      agency: 'York Region Transit',
+      location: 'Stop #18511 (York Region Transit)',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+      amountCents: 388,
+      balanceCents: 3000,
+    };
+    const newerResolved: PrestoEvent = {
+      id: 'new-2026',
+      cardId: 'dpan-1',
+      cardNumber: '312401 0000 1111 004',
+      time: '2026-12-01T09:00:00Z',
+      discriminator: 'Usage',
+      type: 'Fare Payment',
+      category: 'ride',
+      agency: 'York Region Transit',
+      location: 'ESNA PARK DR STOP # 1319',
+      tapOnLocation: 'ESNA PARK DR STOP # 1319',
+      tapPhase: 'tap-on',
+      rawDetails: { 'deviceInfo.deviceTopology.locationId': '18511' },
+      amountCents: 388,
+      balanceCents: 1612,
+    };
+
+    const card = {
+      dpan: 'dpan-1',
+      fpan: '31240100001111004',
+      visibleCardNumber: '312401 0000 1111 004',
+      nickname: null,
+      status: 'ACTIVE',
+      mediaType: 'CRDNC',
+      balanceCents: 1612,
+    };
+
+    saveStoredDataset({
+      cards: [card],
+      events: [oldUnresolved, newerResolved],
+      syncedAt: '2026-12-02T12:00:00Z',
+      isDemo: false,
+    });
+
+    const loaded = loadStoredDataset();
+    expect(loaded?.events).toHaveLength(2);
+    expect(loaded?.events[1].location).toBe('ESNA PARK DR STOP # 1319');
+    expect(loaded?.events[1].tapOnLocation).toBe('ESNA PARK DR STOP # 1319');
+
+    const merged = mergeDatasets(
+      {
+        cards: [card],
+        events: [oldUnresolved],
+        syncedAt: '2024-06-15T12:00:00Z',
+        isDemo: false,
+      },
+      {
+        cards: [card],
+        events: [newerResolved],
+        syncedAt: '2026-12-02T12:00:00Z',
+      },
+      false,
+    );
+    expect(merged.events).toHaveLength(2);
+    expect(merged.events[1].location).toBe('ESNA PARK DR STOP # 1319');
+  });
 });

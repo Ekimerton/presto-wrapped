@@ -1343,7 +1343,16 @@ function normalizeEventWithHints(
         tapOffLocation ||
         (category === 'load' ? 'PRESTO Load' : agency);
 
+  const PRIORITY_RAW_DETAIL_RE =
+    /(?:^|\.)(?:locationid|stopid|stationid|vehicleid|vehiclenumber|serviceproviderid|mode|transitmode|modeid|vehiclemode|transportmode|modename|modedescription|servicemode|routetype|routetypename|vehicletype|devicetype|routeid|routename|locationname|stopname|stationname|transactiontype|taptype|direction|entryexitindicator|devicetopology\.[^.]+)$/i;
+
   const rawDetails: Record<string, string> = {};
+  for (const field of fields) {
+    if (Object.keys(rawDetails).length >= 40) break;
+    if (PRIORITY_RAW_DETAIL_RE.test(field.path) && !(field.path in rawDetails)) {
+      rawDetails[field.path] = field.value;
+    }
+  }
   for (const field of fields) {
     if (Object.keys(rawDetails).length >= 40) break;
     if (!(field.path in rawDetails)) {
@@ -2487,13 +2496,28 @@ async function runSyncCore(params: {
             ? mergedAgency
             : ev.location;
 
-    const mergedRawDetails =
-      match.rawDetails || ev.rawDetails
-        ? {
-            ...(ev.rawDetails ?? {}),
-            ...(match.rawDetails ?? {}),
+    let mergedRawDetails: Record<string, string> | undefined;
+    if (match.rawDetails || ev.rawDetails) {
+      const merged: Record<string, string> = { ...(ev.rawDetails ?? {}) };
+      if (match.rawDetails) {
+        for (const [k, v] of Object.entries(match.rawDetails)) {
+          const prevVal = merged[k];
+          const isIdKey =
+            /(?:^|\.)(?:locationid|stopid|vehicleid|vehiclenumber)$/i.test(k);
+          if (
+            isIdKey &&
+            prevVal &&
+            prevVal.trim() !== '' &&
+            prevVal.trim() !== '0' &&
+            (v.trim() === '' || v.trim() === '0')
+          ) {
+            continue;
           }
-        : undefined;
+          merged[k] = v;
+        }
+      }
+      mergedRawDetails = merged;
+    }
 
     return {
       event: {
@@ -3293,6 +3317,17 @@ async function runSyncCore(params: {
 
       // Harvest a per-card stopId -> resolved label map from enriched bundles
       // to backfill older taps sharing the same stopId outside timestamp windows.
+      const getProviderBucket = (
+        spId: number | null,
+        agency: string,
+      ): string => {
+        const resolvedSpId =
+          spId ?? AGENCY_NAME_TO_PROVIDER_ID[agency.trim().toLowerCase()];
+        if (resolvedSpId !== undefined) return String(resolvedSpId);
+        const agencyKey = agency.trim().toLowerCase();
+        return agencyKey && agencyKey !== 'presto' ? agencyKey : 'any';
+      };
+
       const stopLabelCounts = new Map<string, Map<string, number>>();
       const recordLearnedStop = (
         spId: number | null,
@@ -3309,7 +3344,7 @@ async function runSyncCore(params: {
         ) {
           return;
         }
-        const spKey = `${spId ?? 'any'}:${stopId}`;
+        const spKey = `${getProviderBucket(spId, agency)}:${stopId}`;
         let counts = stopLabelCounts.get(spKey);
         if (!counts) {
           counts = new Map<string, number>();
@@ -3369,10 +3404,14 @@ async function runSyncCore(params: {
 
         const resolveLearned = (
           spId: number | null,
+          agency: string,
           stopId: number | null,
         ): string | null => {
           if (stopId === null) return null;
-          return learnedStops.get(`${spId ?? 'any'}:${stopId}`) ?? null;
+          return (
+            learnedStops.get(`${getProviderBucket(spId, agency)}:${stopId}`) ??
+            null
+          );
         };
 
         cardBundles = cardBundles.map((b) => {
@@ -3388,13 +3427,14 @@ async function runSyncCore(params: {
 
           let tapOn =
             ev.tapOnLocation ||
-            resolveLearned(b.serviceProviderId, b.tapOnStopId);
+            resolveLearned(b.serviceProviderId, ev.agency, b.tapOnStopId);
           let tapOff =
             ev.tapOffLocation ||
-            resolveLearned(b.serviceProviderId, b.tapOffStopId);
+            resolveLearned(b.serviceProviderId, ev.agency, b.tapOffStopId);
           if (!tapOn && !tapOff && b.singleStopId !== null) {
             const singleResolved = resolveLearned(
               b.serviceProviderId,
+              ev.agency,
               b.singleStopId,
             );
             if (singleResolved) {
@@ -3613,14 +3653,16 @@ async function runSyncCore(params: {
                 !isGenericLocationLabel(b.event.location, b.event.agency),
             )
           ) {
+            const actualPageYield =
+              res.rawCount > 0 ? Math.min(res.rawCount, reqPageSize) : reqPageSize;
             const expectedPerPage = Math.max(
-              25,
-              Math.floor(reqPageSize * 0.6),
+              15,
+              Math.floor(actualPageYield * 0.6),
             );
             effectiveMaxPages = Math.max(
               baseMaxPages,
               Math.min(
-                60,
+                80,
                 Math.ceil(needsEnrichment.length / expectedPerPage) + 4,
               ),
             );

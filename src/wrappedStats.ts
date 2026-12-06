@@ -261,7 +261,7 @@ function normalizeSubwayStationKey(name: string): string {
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\bSAINT\b/g, 'ST')
     .replace(/\b(?:SUBWAY|STATION|STN|ENTRANCE)\b/g, '')
-    .replace(/\//g, ' ')
+    .replace(/[-–—/]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -385,7 +385,7 @@ function getRawModeHint(ev: PrestoEvent): string {
   const hints: string[] = [];
   for (const [k, v] of Object.entries(ev.rawDetails)) {
     if (
-      /(?:^|\.)(?:mode|transitmode|modeid|vehiclemode|transportmode|modename|modedescription|servicemode|serviceType|devicetype)$/i.test(
+      /(?:^|\.)(?:mode|transitmode|modeid|vehiclemode|transportmode|modename|modedescription|servicemode|serviceType|devicetype|routetype|routetypename|transitmodename|vehicletype|vehiclecategory|devicecategory|modeoftransport)$/i.test(
         k,
       )
     ) {
@@ -394,6 +394,54 @@ function getRawModeHint(ev: PrestoEvent): string {
     }
   }
   return hints.join(' ');
+}
+
+function getRawNumericModeId(ev: PrestoEvent): number | null {
+  if (!ev.rawDetails) return null;
+  for (const [k, v] of Object.entries(ev.rawDetails)) {
+    if (
+      /(?:^|\.)(?:transitmode|modeid|vehiclemode|transportmode|servicemode|devicetopology\.mode|mode)$/i.test(
+        k,
+      )
+    ) {
+      const trimmed = v.trim();
+      if (/^[1-5]$/.test(trimmed)) {
+        return Number(trimmed);
+      }
+    }
+  }
+  return null;
+}
+
+function getRawVehicleId(ev: PrestoEvent): number | null {
+  if (!ev.rawDetails) return null;
+  for (const [k, v] of Object.entries(ev.rawDetails)) {
+    if (/(?:^|\.)(?:vehicleid|vehiclenumber)$/i.test(k)) {
+      const trimmed = v.trim();
+      if (/^\d+$/.test(trimmed)) {
+        const parsed = Number(trimmed);
+        if (parsed > 0) return parsed;
+      }
+    }
+  }
+  return null;
+}
+
+function isTtcStreetcarVehicle(id: number | null): boolean {
+  return (
+    id !== null &&
+    ((id >= 4400 && id <= 4699) || (id >= 4000 && id <= 4251))
+  );
+}
+
+function isTtcBusVehicle(id: number | null): boolean {
+  return (
+    id !== null &&
+    ((id >= 1000 && id <= 1999) ||
+      (id >= 3000 && id <= 3999) ||
+      (id >= 6000 && id <= 6199) ||
+      (id >= 6600 && id <= 9999))
+  );
 }
 
 const TTC_STREETCAR_NUMBER_PART =
@@ -408,8 +456,12 @@ const TTC_STREETCAR_LOCATION_PREFIX_RE = new RegExp(
   `^${TTC_STREETCAR_NUMBER_PART}[A-Z]?\\s+(?:${TTC_STREETCAR_CORRIDOR_RE.source}|-\\s)`,
   'i',
 );
+const TTC_STREETCAR_LOOP_RE =
+  /\b(?:queens?\s+quay|harbourfront|russell\s+carhouse|roncesvalles\s+carhouse|leslie\s+barns|streetcar\s+(?:platform|loop|bay|stop)|(?:exhibition|distillery|neville\s+park|bingham|high\s+park|humber|long\s+branch|fleet|wolseley|earlscourt|gunns|dufferin\s+gate|sunnyside|union\s+station|spadina\s+st(?:atio)?n|st\.?\s*clair\s+(?:west\s+)?st(?:atio)?n|broadview\s+st(?:atio)?n|bathurst\s+st(?:atio)?n|dundas\s+west\s+st(?:atio)?n)\s+loop)\b/i;
+const TTC_STREETCAR_ON_STREET_RE =
+  /^(?:king\s+st\.?\s+(?:e|w|east|west)|queen\s+st\.?\s+(?:e|w|east|west)|spadina\s+ave\.?|queens?\s+quay(?:\s+(?:e|w|east|west))?|carlton\s+st\.?|college\s+st\.?|fleet\s+st\.?|roncesvalles\s+ave\.?|howard\s+park\s+ave\.?)\s+(?:at|@)\s+/i;
 const GO_BUS_LOCATION_RE =
-  /\bbus\b|\bterminal\b|\btransitway\b|\bpark\s*(?:&|and)\s*ride\b|\bcarpool\b|\buniversity\b|\bcollege\b|\btown\s+centre\b|\bmall\b|\bplaza\b|square\s+one|vaughan\s+mills|shoppers\s+world|yorkdale|york\s+mills|\bfinch\b|scarborough\s+centre|(?:highway|hwy)\s*407/i;
+  /\bbus\b|busloop|\bterminal\b|airportterminal|\btransitway\b|\bbrt\b|\bpark\s*(?:&|and)\s*ride\b|\bpnr\b|gostationpark\b|\bcarpool\b|\buniversity\b|\buniv\b|\buni\b|\bcollege\b|\btown\s+centre\b|twn\s+cntre|richmond\s+hill\s+centre|\bmall\b|\bplaza\b|square\s+one|vaughan\s+mills|shopper'?s\s+world|smart\s+centre|yorkdale|york\s+mills|\bfinch\b|scarborough\s+centre|\b(?:highway|hwy|dur\s+hw)\.?\s*\d+\b|\busbt\b|\bbt\b|(?:^|\s)ttc\s*-|\bzone\s*\d+\b|\bmcmaster\b|\bu\s+of\s+t\b|pearson\s+airport|wonderland|erin\s+mills|yonge\s+sheppard|winston\s+churchill|mel\s+lastman|\bymca\b|\band\b|\s+a(?=\s|$)/i;
 const NON_SUBWAY_TTC_STATION_RE =
   /\b(?:renforth|dixie|tahoe|etobicoke\s+creek|spectrum|orbitor|cawthra|tomken|central\s+parkway|city\s+centre|erin\s+mills|winston\s+churchill)\b/i;
 const SYNTHETIC_FALLBACK_STOP_RE = /^Stop #\d+\s*\(.+\)$/i;
@@ -418,28 +470,42 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
   const agencyLower = ev.agency.toLowerCase();
   const routeLabel = extractRouteLabel(ev) || '';
   const stopLabel = extractStopLabel(ev) || '';
-  const locText = `${ev.route ?? ''} ${ev.location} ${ev.tapOnLocation ?? ''} ${ev.tapOffLocation ?? ''}`;
+  const locText = [ev.route, ev.location, ev.tapOnLocation, ev.tapOffLocation]
+    .map((part) => (part ?? '').trim())
+    .filter(Boolean)
+    .join(' ');
   const rawMode = getRawModeHint(ev);
+  const rawNumericMode = getRawNumericModeId(ev);
+  const vehicleId = getRawVehicleId(ev);
   const isSyntheticStop = SYNTHETIC_FALLBACK_STOP_RE.test(stopLabel);
 
   // 1. UP Express
   if (
+    agencyLower === 'up' ||
     agencyLower.includes('up express') ||
     agencyLower.includes('union pearson') ||
     agencyLower === 'upx' ||
-    /\b(?:up\s+express|union\s+pearson)\b/i.test(routeLabel)
+    /\b(?:up\s+express|union\s+pearson|upx)\b/i.test(locText) ||
+    /\bup\s+(?:union|bloor|weston|pearson|mount\s+dennis)\b/i.test(locText)
   ) {
     return 'up-express';
   }
 
   // 2. GO Transit (Train vs Bus)
-  if (agencyLower.includes('go transit')) {
-    const explicitRail = /\brail\b|\btrain\b/i.test(`${locText} ${rawMode}`);
+  if (
+    agencyLower.includes('go transit') ||
+    /^go(?:\s+(?:rail|bus))?$/.test(agencyLower)
+  ) {
+    const explicitRail =
+      /\brail\b|\btrain\b/i.test(`${locText} ${rawMode}`) ||
+      rawNumericMode === 5;
     const isBus =
       /\bbus\b/i.test(rawMode) ||
-      /^\d{1,3}[A-Z]?\b/i.test(routeLabel) ||
       (!explicitRail &&
-        (GO_BUS_LOCATION_RE.test(locText) ||
+        (rawNumericMode === 2 ||
+          /^\d{1,3}[A-Z]?\b/i.test(routeLabel) ||
+          (vehicleId !== null && vehicleId > 0) ||
+          GO_BUS_LOCATION_RE.test(locText) ||
           (!isSyntheticStop && /@|\bat\b|stop\s*#/i.test(stopLabel))));
     return isBus ? 'bus' : 'go-train';
   }
@@ -450,6 +516,17 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
       agencyLower,
     )
   ) {
+    if (
+      agencyLower.includes('oc transpo') &&
+      (/\bo-?train\b|\bline\s*[124]\b|\bconfederation\b|\btrillium\b|\bsubway\b|\bmetro\b/i.test(
+        `${locText} ${rawMode}`,
+      ) ||
+        rawNumericMode === 1 ||
+        rawNumericMode === 3 ||
+        rawNumericMode === 5)
+    ) {
+      return 'subway';
+    }
     return 'bus';
   }
 
@@ -463,14 +540,27 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
     Boolean(routeLabel) && TTC_STREETCAR_ROUTE_RE.test(routeLabel);
   const matchesTtcStreetcarLocationPrefix =
     !routeLabel && TTC_STREETCAR_LOCATION_PREFIX_RE.test(trimmedLocation);
+  const knownTtcStreetcar = isTtc && isTtcStreetcarVehicle(vehicleId);
+  const knownTtcBus = isTtc && isTtcBusVehicle(vehicleId);
 
   // 4. Streetcar
   if (
-    /\bstreetcar\b|\btram\b/i.test(rawMode) ||
+    /\bstreetcar\b|\btram\b|\blrv\b/i.test(rawMode) ||
+    (!hasExplicitBusText &&
+      (rawNumericMode === 3 || rawNumericMode === 4)) ||
+    (!hasExplicitBusText && knownTtcStreetcar) ||
     (!hasExplicitBusText && /\bstreetcar\b|\btram\b/i.test(locText)) ||
     (!hasExplicitBusText &&
+      !knownTtcBus &&
       (matchesTtcStreetcarRoute || matchesTtcStreetcarLocationPrefix) &&
-      (isTtc || TTC_STREETCAR_CORRIDOR_RE.test(`${routeLabel} ${ev.location}`)))
+      (isTtc || TTC_STREETCAR_CORRIDOR_RE.test(`${routeLabel} ${ev.location}`))) ||
+    (!hasExplicitBusText &&
+      !knownTtcBus &&
+      isTtc &&
+      !routeLabel &&
+      !isSyntheticStop &&
+      (TTC_STREETCAR_LOOP_RE.test(stopLabel) ||
+        TTC_STREETCAR_ON_STREET_RE.test(stopLabel)))
   ) {
     return 'streetcar';
   }
@@ -483,7 +573,9 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
   if (
     /^\d{1,3}[A-Z]?\b/i.test(routeLabel) ||
     hasExplicitBusText ||
-    hasExplicitBusFacility
+    hasExplicitBusFacility ||
+    rawNumericMode === 2 ||
+    knownTtcBus
   ) {
     return 'bus';
   }
@@ -496,6 +588,7 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
     (key) => Boolean(key) && key in TTC_SUBWAY_STATION_LINES,
   );
   if (
+    rawNumericMode === 1 ||
     /\b(?:line\s*[12456]|subway|metro|yonge[\s-]*university|bloor[\s-]*danforth|sheppard\s+line)\b/i.test(
       `${routeLabel} ${locText} ${rawMode}`,
     ) ||

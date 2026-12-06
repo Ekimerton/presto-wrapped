@@ -909,4 +909,230 @@ describe('wrappedStats', () => {
     expect(summary.topStreetcarRoutes[0].label).toBe('504A KING');
     expect(summary.topStreetcarStops[0].label).toBe('KING ST W AT SPADINA AVE');
   });
+
+  it('classifies TTC streetcars by vehicleId, corridors, loops, and PRESTO numeric mode IDs without misclassifying shuttle buses', () => {
+    // Streetcars identified by Flexity vehicleId even without route metadata
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'sc-veh-dundas',
+          time: localIso(2026, 7, 10, 9, 0),
+          location: 'DUNDAS ST W AT BAY ST',
+          tapOnLocation: 'DUNDAS ST W AT BAY ST',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '4512' },
+        }),
+      ),
+    ).toBe('streetcar');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'sc-veh-stclair',
+          time: localIso(2026, 7, 10, 9, 10),
+          location: 'ST CLAIR AVE W AT BATHURST ST',
+          tapOnLocation: 'ST CLAIR AVE W AT BATHURST ST',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '4420' },
+        }),
+      ),
+    ).toBe('streetcar');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'sc-veh-unresolved',
+          time: localIso(2026, 7, 10, 9, 20),
+          location: 'Toronto Transit Commission',
+          rawDetails: {
+            'deviceInfo.deviceTopology.locationId': '18511',
+            'deviceInfo.deviceTopology.vehicleId': '4605',
+          },
+        }),
+      ),
+    ).toBe('streetcar');
+
+    // Replacement/shuttle bus running along King St W must classify as bus when bus fleet vehicleId is present
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'ttc-shuttle-king',
+          time: localIso(2026, 7, 10, 9, 30),
+          location: 'KING ST W AT SPADINA AVE',
+          tapOnLocation: 'KING ST W AT SPADINA AVE',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '8653' },
+        }),
+      ),
+    ).toBe('bus');
+
+    // Streetcar-primary intersections and dedicated streetcar loops without route or vehicleId
+    for (const [idx, loc] of [
+      'KING ST W AT SPADINA AVE',
+      'QUEEN ST W AT UNIVERSITY AVE',
+      'SPADINA AVE AT DUNDAS ST W',
+      'QUEENS QUAY W AT REES ST',
+      'CARLTON ST AT YONGE ST',
+      'COLLEGE ST AT BAY ST',
+      'EXHIBITION LOOP',
+      'DISTILLERY LOOP',
+      'UNION STATION LOOP',
+    ].entries()) {
+      expect(
+        classifyTransitMode(
+          makeEvent({
+            id: `sc-corridor-${idx}`,
+            time: localIso(2026, 7, 11, 10, idx),
+            location: loc,
+            tapOnLocation: loc,
+          }),
+        ),
+        `Expected ${loc} to classify as streetcar`,
+      ).toBe('streetcar');
+    }
+
+    // Explicit PRESTO numeric mode IDs (domainId=146: 1=Subway, 2=Bus, 3=LRV, 4=Streetcar, 5=Train)
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'num-mode-4',
+          time: localIso(2026, 7, 12, 8, 0),
+          location: 'TORONTO STREETCAR',
+          rawDetails: { transitMode: '4' },
+        }),
+      ),
+    ).toBe('streetcar');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'num-mode-1',
+          time: localIso(2026, 7, 12, 8, 10),
+          location: 'SUBWAY GATE',
+          rawDetails: { transitMode: '1' },
+        }),
+      ),
+    ).toBe('subway');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'num-mode-2',
+          time: localIso(2026, 7, 12, 8, 20),
+          location: 'SURFACE BUS',
+          rawDetails: { transitMode: '2' },
+        }),
+      ),
+    ).toBe('bus');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'num-mode-5-go',
+          time: localIso(2026, 7, 12, 8, 30),
+          agency: 'GO Transit',
+          location: 'GO Platform',
+          rawDetails: { transitMode: '5' },
+        }),
+      ),
+    ).toBe('go-train');
+
+    // Hyphenated subway station variants, UP Express aliases, and OC Transpo O-Train
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'sub-yonge-bloor',
+          time: localIso(2026, 7, 12, 9, 0),
+          location: 'YONGE-BLOOR STATION',
+          tapOnLocation: 'YONGE-BLOOR STATION',
+        }),
+      ),
+    ).toBe('subway');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'upx-alias',
+          time: localIso(2026, 7, 12, 9, 10),
+          agency: 'UP',
+          location: 'UP Pearson',
+          tapOnLocation: 'UP Pearson',
+        }),
+      ),
+    ).toBe('up-express');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'oc-otrain',
+          time: localIso(2026, 7, 12, 9, 20),
+          agency: 'OC Transpo',
+          location: 'Line 1 Confederation - Rideau',
+          tapOnLocation: 'Line 1 Confederation - Rideau',
+        }),
+      ),
+    ).toBe('subway');
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'oc-bus',
+          time: localIso(2026, 7, 12, 9, 30),
+          agency: 'OC Transpo',
+          location: 'Mackenzie King 2A',
+          tapOnLocation: 'Mackenzie King 2A',
+        }),
+      ),
+    ).toBe('bus');
+  });
+
+  it('distinguishes real PRESTO STOPS_1 GO Bus stops from GO Train stations', () => {
+    for (const [idx, busStop] of [
+      'Toronto- New USBT',
+      'Cambridge Zone 26',
+      'Burlington - AldershotGOStationBusLoop',
+      'TTC-Highway 407 Station',
+      'Bolton- Hwy 50 and Ebenezer',
+      'TVM - Trafagar PNR',
+      'East Gwillimbury- Woodbine - Hwy 404 Pa',
+      'Bradford West Gwillimbury- Barrie St A',
+      'Hamilton- McMaster Innovation Park',
+      'Mississauga - PearsonAirportTerminal1 A',
+    ].entries()) {
+      expect(
+        classifyTransitMode(
+          makeEvent({
+            id: `go-bus-real-${idx}`,
+            time: localIso(2026, 8, 1, 10, idx),
+            agency: 'GO Transit',
+            location: busStop,
+            tapOnLocation: busStop,
+          }),
+        ),
+        `Expected GO Bus stop "${busStop}" to classify as bus`,
+      ).toBe('bus');
+    }
+
+    // GO Bus detected by onboard vehicleId even if stop label lacks bus keywords
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'go-bus-veh',
+          time: localIso(2026, 8, 1, 11, 0),
+          agency: 'GO Transit',
+          location: 'Brampton - Mount Pleasant',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '2514' },
+        }),
+      ),
+    ).toBe('bus');
+
+    for (const [idx, railStation] of [
+      'Allandale Waterfront GO',
+      'Old Elm GO',
+      'Brampton Innovation District GO Station',
+      'Union Station Rail',
+    ].entries()) {
+      expect(
+        classifyTransitMode(
+          makeEvent({
+            id: `go-rail-real-${idx}`,
+            time: localIso(2026, 8, 2, 17, idx),
+            agency: 'GO Transit',
+            location: railStation,
+            tapOnLocation: railStation,
+          }),
+        ),
+        `Expected GO Train station "${railStation}" to classify as go-train`,
+      ).toBe('go-train');
+    }
+  });
 });

@@ -3449,5 +3449,139 @@ describe('handleSyncRequest', () => {
     expect(diagText).not.toContain('super-secret-password');
     expect(diagText).not.toContain(mobileToken);
   });
+
+  it('retains priority rawDetails keys past 40-field cap and preserves non-zero vehicleId/locationId on usage merge', async () => {
+    const mobileToken = makeFakeJwt({
+      medias: [JSON.stringify({ mediaId: 'dpan-wide' })],
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    const extraNoiseFields: Record<string, string> = {};
+    for (let i = 1; i <= 45; i += 1) {
+      extraNoiseFields[`noiseField_${String(i).padStart(2, '0')}`] =
+        `val-${i}`;
+    }
+
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `<html><script>var SETTINGS = {"transId":"tx-wide","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf-wide"};</script></html>`,
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=code-wide' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: mobileToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-wide',
+                  fpan: '31240100001234004',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T15:06:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2100,
+                serviceProviderId: 11,
+                ...extraNoiseFields,
+                deviceInfo: {
+                  deviceTopology: {
+                    locationId: 18511,
+                    vehicleId: 4512,
+                  },
+                },
+                transitMode: 4,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getUsages')) {
+        return new Response(
+          JSON.stringify({
+            usages: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T15:06:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2100,
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'KING ST W AT SPADINA AVE',
+                deviceInfo: {
+                  deviceTopology: {
+                    locationId: 0,
+                    vehicleId: 0,
+                  },
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/domain/')) {
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ usages: [], transactions: [] }), {
+        status: 200,
+      });
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'rider@example.com',
+        password: 'password123',
+      }),
+      mockFetch,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{
+        location: string;
+        rawDetails?: Record<string, string>;
+      }>;
+    };
+    expect(data.events).toHaveLength(1);
+    expect(data.events[0].location).toBe('KING ST W AT SPADINA AVE');
+    expect(
+      data.events[0].rawDetails?.['deviceInfo.deviceTopology.locationId'],
+    ).toBe('18511');
+    expect(
+      data.events[0].rawDetails?.['deviceInfo.deviceTopology.vehicleId'],
+    ).toBe('4512');
+    expect(data.events[0].rawDetails?.transitMode).toBe('4');
+  });
 });
 
