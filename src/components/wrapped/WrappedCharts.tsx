@@ -5,6 +5,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Pie,
+  PieChart,
   XAxis,
   YAxis,
 } from 'recharts';
@@ -25,8 +27,8 @@ import { AnimatedNumber } from './AnimatedNumber.tsx';
 const MODE_COLORS: Record<TransitModeId, string> = {
   subway: '#c8232c',
   bus: '#1e6b3a',
-  streetcar: '#b4690e',
-  'go-train': '#26602a',
+  streetcar: '#d97706',
+  'go-train': '#0f766e',
   'up-express': '#1d578a',
   other: '#767a82',
 };
@@ -89,60 +91,66 @@ export function ModeBreakdownChart({
   const prefersReducedMotion = useReducedMotion();
   const shouldRenderChart = immediate || isInView;
 
-  const chartHeight = expanded
-    ? Math.max(210, modes.length * 46 + 18)
-    : Math.max(150, modes.length * 36 + 16);
+  const activeModes = modes.filter((m) => m.taps > 0);
+  const chartHeight = expanded ? 248 : 210;
 
   return (
-    <div className="flex flex-col gap-3" ref={containerRef}>
-      {shouldRenderChart ? (
+    <div
+      className={
+        expanded
+          ? 'grid grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]'
+          : 'flex flex-col gap-3'
+      }
+      ref={containerRef}
+    >
+      {shouldRenderChart && activeModes.length > 0 ? (
         <ChartContainer
           config={modeChartConfig}
           className="aspect-auto w-full"
           style={{ height: chartHeight }}
         >
-          <BarChart
-            key={`mode-${periodKey}-${replayKey}`}
-            data={modes}
-            layout="vertical"
-            margin={{ top: 4, right: 16, left: 2, bottom: 4 }}
-          >
-            <CartesianGrid horizontal={false} strokeDasharray="3 3" />
-            <XAxis type="number" hide />
-            <YAxis
-              dataKey="label"
-              type="category"
-              width={92}
-              tickLine={false}
-              axisLine={false}
-              fontSize={12}
-            />
+          <PieChart key={`mode-${periodKey}-${replayKey}`}>
             <ChartTooltip
-              cursor={{ fill: 'rgba(30, 107, 58, 0.06)' }}
-              content={({ active, payload }) => (
-                <WrappedChartTooltip<ModeBreakdownItem>
-                  active={active}
-                  payload={payload}
-                  render={(m) => ({
-                    title: m.label,
-                    metric: `${m.taps.toLocaleString('en-CA')} ${m.taps === 1 ? 'tap' : 'taps'} (${m.sharePct}%)`,
-                  })}
-                />
-              )}
+              content={({ active, payload }) => {
+                const raw = payload?.[0]?.payload as
+                  | (ModeBreakdownItem & { payload?: ModeBreakdownItem })
+                  | undefined;
+                const item =
+                  raw && typeof raw.taps === 'number' ? raw : raw?.payload;
+                return (
+                  <WrappedChartTooltip<ModeBreakdownItem>
+                    active={active}
+                    payload={item ? [{ payload: item }] : undefined}
+                    render={(m) => ({
+                      title: m.label,
+                      metric: `${m.taps.toLocaleString('en-CA')} ${m.taps === 1 ? 'tap' : 'taps'} (${m.sharePct}%)`,
+                    })}
+                  />
+                );
+              }}
             />
-            <Bar
+            <Pie
+              data={activeModes}
               dataKey="taps"
-              radius={[0, 6, 6, 0]}
-              maxBarSize={expanded ? 30 : 22}
+              nameKey="label"
+              cx="50%"
+              cy="50%"
+              innerRadius={0}
+              outerRadius={expanded ? 104 : 84}
+              startAngle={90}
+              endAngle={-270}
+              paddingAngle={activeModes.length > 1 ? 1.5 : 0}
+              stroke="#ffffff"
+              strokeWidth={2}
               isAnimationActive={!prefersReducedMotion}
-              animationDuration={3000}
+              animationDuration={1200}
               animationEasing="ease-out"
             >
-              {modes.map((m) => (
+              {activeModes.map((m) => (
                 <Cell key={m.id} fill={MODE_COLORS[m.id]} />
               ))}
-            </Bar>
-          </BarChart>
+            </Pie>
+          </PieChart>
         </ChartContainer>
       ) : (
         <div style={{ height: chartHeight }} aria-hidden="true" />
@@ -153,7 +161,7 @@ export function ModeBreakdownChart({
           <div
             key={mode.id}
             data-mode={mode.id}
-            className="flex items-center justify-between gap-2 rounded-md bg-secondary/45 px-2.5 py-1.5 text-xs"
+            className={`flex items-center justify-between gap-2 rounded-md bg-secondary/45 px-2.5 py-1.5 text-xs${mode.taps === 0 ? ' opacity-55' : ''}`}
           >
             <div className="flex items-center gap-2 font-medium text-foreground">
               <span
