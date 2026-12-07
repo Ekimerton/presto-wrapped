@@ -2487,106 +2487,6 @@ export function WrappedSlideshow({
       className="flex min-h-dvh w-full flex-col items-center justify-center bg-[#F6F5F0] sm:bg-[#E7E4DC] sm:px-4 sm:py-5"
       aria-label="PRESTO Wrapped slideshow"
     >
-      {/* Desktop above-card utility bar: keeps the White Tile card completely chrome-free */}
-      <div
-        className="mb-3 hidden w-[390px] items-center justify-between gap-2 sm:flex"
-        data-no-slide-nav
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
-          {onExit ? (
-            <button
-              id="wrapped-exit-btn"
-              type="button"
-              data-cuelume-close
-              aria-label="Back to Get Started"
-              onClick={onExit}
-              className="font-display inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[#141415]/12 bg-[#F6F5F0] px-2.5 text-[11px] font-bold text-[#141415]/80 shadow-2xs transition-colors hover:bg-white hover:text-[#141415]"
-            >
-              <ArrowLeft className="size-3" />
-              Back
-            </button>
-          ) : null}
-
-          <div
-            className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            role="group"
-            aria-label="Wrapped time period"
-          >
-            {availablePeriods.map((opt) => {
-              const active = effectivePeriod === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  id={`wrapped-period-${opt.id.replace(':', '-')}`}
-                  type="button"
-                  data-cuelume-select
-                  aria-pressed={active}
-                  onClick={() => onSelectPeriod(opt.id)}
-                  className={cn(
-                    'font-display shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors',
-                    active
-                      ? 'border-[#141415] bg-[#141415] text-white'
-                      : 'border-[#141415]/12 bg-[#F6F5F0]/85 text-[#141415]/70 hover:bg-white hover:text-[#141415]',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            id="wrapped-play-pause-btn"
-            type="button"
-            aria-pressed={isPaused}
-            aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
-            onClick={togglePaused}
-            className="inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/12 bg-[#F6F5F0] text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
-          >
-            {isPaused ? (
-              <Play className="size-3" />
-            ) : (
-              <Pause className="size-3" />
-            )}
-          </button>
-
-          <button
-            id="wrapped-replay-btn"
-            type="button"
-            data-cuelume-tap
-            aria-label="Replay slideshow"
-            onClick={onReplay}
-            className="inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/12 bg-[#F6F5F0] text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
-          >
-            <RotateCcw className="size-3" />
-          </button>
-
-          <button
-            id="wrapped-mode-all"
-            type="button"
-            data-cuelume-select
-            aria-label="View All Stats"
-            onClick={onSwitchToAllPage}
-            className="font-display inline-flex h-7 items-center gap-1 rounded-full border border-[#141415]/12 bg-[#F6F5F0] px-2.5 text-[11px] font-bold text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
-          >
-            <LayoutList className="size-3" />
-            All
-          </button>
-
-          <button
-            type="button"
-            aria-expanded={controlsOpen}
-            aria-label="Slideshow settings"
-            onClick={() => setControlsOpen((v) => !v)}
-            className="inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/12 bg-[#F6F5F0] text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
-          >
-            <MoreHorizontal className="size-3.5" />
-          </button>
-        </div>
-      </div>
-
       {/* 390x844 White Tile Story Canvas */}
       <div
         ref={stageRef}
@@ -2671,14 +2571,14 @@ export function WrappedSlideshow({
           />
         </header>
 
-        {/* Mobile-only discreet options trigger tucked neatly below the bar */}
+        {/* Discreet in-card options trigger tucked neatly below the progress bar */}
         <button
           type="button"
           data-no-slide-nav
           aria-expanded={controlsOpen}
           aria-label="Open slideshow controls"
           onClick={() => setControlsOpen((v) => !v)}
-          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:hidden"
+          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7"
         >
           <MoreHorizontal className="size-3.5" />
         </button>
