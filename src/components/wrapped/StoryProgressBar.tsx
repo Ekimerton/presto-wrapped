@@ -6,6 +6,7 @@ interface StoryProgressBarProps {
   slides: WrappedSlideMeta[];
   currentIndex: number;
   durationMs: number;
+  activeColor?: string;
   isPaused: boolean;
   runKey: number;
   onAdvance: () => void;
@@ -16,6 +17,7 @@ export function StoryProgressBar({
   slides,
   currentIndex,
   durationMs,
+  activeColor = '#155748',
   isPaused,
   runKey,
   onAdvance,
@@ -109,20 +111,22 @@ export function StoryProgressBar({
             aria-label={`Go to slide ${idx + 1}: ${slide.title}`}
             data-cuelume-select
             onClick={() => onSelectSlide(idx)}
-            className="group relative flex-1 py-1.5 focus-visible:outline-2"
+            className="group relative block flex-1 py-1.5 focus-visible:outline-2"
           >
-            <span className="block h-1 w-full overflow-hidden rounded-full bg-secondary">
+            <span className="block h-1 w-full overflow-hidden rounded-full bg-[#141415]/15">
               <span
                 ref={isActive ? activeFillRef : undefined}
                 className={cn(
                   'block h-full w-full origin-left rounded-full',
-                  isActive || isCompleted
-                    ? 'bg-primary'
-                    : 'bg-transparent',
+                  isCompleted && 'bg-[#141415]',
+                  !isActive && !isCompleted && 'bg-transparent',
                 )}
                 style={
                   isActive
-                    ? { transformOrigin: 'left center' }
+                    ? {
+                        backgroundColor: activeColor,
+                        transformOrigin: 'left center',
+                      }
                     : {
                         transformOrigin: 'left center',
                         transform: isCompleted ? 'scaleX(1)' : 'scaleX(0)',

@@ -11,6 +11,7 @@ import {
   computeWrappedSummary,
   getAvailableWrappedPeriods,
   getDefaultWrappedPeriod,
+  getSubwayLineNumbersForStation,
 } from './wrappedStats.ts';
 
 function makeEvent(
@@ -1265,4 +1266,19 @@ describe('wrappedStats', () => {
       'Jan 15, 2026, 11:15 p.m. EST',
     );
   });
+
+  it('resolves TTC subway line numbers for interchange and single-line stations', () => {
+    expect(getSubwayLineNumbersForStation('ST GEORGE STATION')).toEqual([1, 2]);
+    expect(getSubwayLineNumbersForStation('BLOOR-YONGE STATION')).toEqual([
+      1, 2,
+    ]);
+    expect(getSubwayLineNumbersForStation('DUNDAS STATION')).toEqual([1]);
+    expect(getSubwayLineNumbersForStation('KIPLING STATION')).toEqual([2]);
+    expect(getSubwayLineNumbersForStation('SHEPPARD-YONGE STATION')).toEqual([
+      1, 4,
+    ]);
+    expect(getSubwayLineNumbersForStation('DON MILLS STATION')).toEqual([4]);
+    expect(getSubwayLineNumbersForStation('29 DUFFERIN')).toEqual([]);
+  });
 });
+

@@ -664,6 +664,35 @@ function inferSubwayLines(ev: PrestoEvent): string[] {
   return [];
 }
 
+function parseLineNumberFromLineName(lineName: string): number | null {
+  const match = /\bLine\s*([12456])\b/i.exec(lineName);
+  return match ? Number(match[1]) : null;
+}
+
+export function getSubwayLineNumbersForStation(label: string): number[] {
+  const lineNumbers = new Set<number>();
+
+  const explicitLine = /\bLine\s*([12456])\b/i.exec(label);
+  if (explicitLine) {
+    lineNumbers.add(Number(explicitLine[1]));
+  }
+
+  for (const part of label.split('→')) {
+    const key = normalizeSubwayStationKey(part);
+    const lines = key ? TTC_SUBWAY_STATION_LINES[key] : undefined;
+    if (lines) {
+      for (const lineName of lines) {
+        const num = parseLineNumberFromLineName(lineName);
+        if (num !== null) {
+          lineNumbers.add(num);
+        }
+      }
+    }
+  }
+
+  return Array.from(lineNumbers).sort((a, b) => a - b);
+}
+
 function toLocalDayKey(date: Date): string {
   return getEasternDateParts(date).dayKey;
 }

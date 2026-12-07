@@ -4,12 +4,14 @@ import {
   ArrowLeft,
   LayoutList,
   Minus,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
   RotateCcw,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   useCallback,
@@ -20,35 +22,35 @@ import {
   type MouseEvent,
   type TouchEvent,
 } from 'react';
-import { Badge } from '@/components/ui/badge.tsx';
-import { Button } from '@/components/ui/button.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import { playCue, playRevealCue, SOUND_THEMES } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
-import type {
-  ModeBreakdownItem,
-  WrappedPeriod,
-  WrappedPeriodOption,
-  WrappedSummary,
+import {
+  getSubwayLineNumbersForStation,
+  type ModeBreakdownItem,
+  type MonthBucket,
+  type RankedStatItem,
+  type WrappedPeriod,
+  type WrappedPeriodOption,
+  type WrappedSummary,
 } from '@/wrappedStats.ts';
-import { AnimatedBar } from './AnimatedBar.tsx';
 import { AnimatedNumber } from './AnimatedNumber.tsx';
-import { RankedList } from './RankedList.tsx';
 import {
   buildWrappedSlides,
   clampSlideDurationSec,
   getNextSlideIndex,
   getPrevSlideIndex,
+  getSlideDurationMs,
   MAX_SLIDE_DURATION_SEC,
   MIN_SLIDE_DURATION_SEC,
+  type WrappedSlideMeta,
 } from './slideshow.ts';
 import { StoryProgressBar } from './StoryProgressBar.tsx';
 import {
-  ModeBreakdownChart,
-  MonthlyActivityChart,
-  TimeOfDayChart,
-  WeeklyPatternChart,
-} from './WrappedCharts.tsx';
+  getScatteredTilesForSlide,
+  TTC_LINE_BADGE_STYLE,
+  WHITE_TILE_MODE_COLORS,
+} from './whiteTileTheme.ts';
 
 interface WrappedSlideshowProps {
   summary: WrappedSummary;
@@ -69,14 +71,49 @@ interface WrappedSlideshowProps {
   onExit?: () => void;
 }
 
-function formatCad(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
+const UTC_FULL_MONTH_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'UTC',
+  month: 'long',
+});
+
+const UTC_SHORT_MONTH_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'UTC',
+  month: 'short',
+});
+
+const MONTH_LETTERS = [
+  'J',
+  'F',
+  'M',
+  'A',
+  'M',
+  'J',
+  'J',
+  'A',
+  'S',
+  'O',
+  'N',
+  'D',
+] as const;
+
+const AGENCY_SHORT_LABELS: Array<[RegExp, string]> = [
+  [/toronto transit commission|\bttc\b/i, 'TTC'],
+  [/\bgo\s*transit\b|^go$/i, 'GO'],
+  [/up\s*express|union\s*pearson/i, 'UP Express'],
+  [/york\s*region|\byrt\b|viva/i, 'YRT'],
+  [/miway|mississauga/i, 'MiWay'],
+  [/brampton/i, 'Brampton'],
+  [/durham|\bdrt\b/i, 'DRT'],
+  [/hamilton|\bhsr\b/i, 'HSR'],
+  [/oakville/i, 'Oakville'],
+  [/burlington/i, 'Burlington'],
+  [/oc\s*transpo/i, 'OC Transpo'],
+];
 
 const slideMotionVariants = {
   enter: (direction: number) => ({
     opacity: 0,
-    x: direction > 0 ? 28 : -28,
+    x: direction > 0 ? 22 : -22,
   }),
   center: {
     opacity: 1,
@@ -84,14 +121,411 @@ const slideMotionVariants = {
   },
   exit: (direction: number) => ({
     opacity: 0,
-    x: direction > 0 ? -28 : 28,
+    x: direction > 0 ? -22 : 22,
   }),
 };
+
+function formatCad(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+function formatWholeOrCompactCad(cents: number): string {
+  if (cents >= 10000) {
+    return `$${Math.round(cents / 100).toLocaleString('en-CA')}`;
+  }
+  return formatCad(cents);
+}
+
+function getPeriodCopyParts(period: WrappedPeriod): {
+  openingClause: string;
+  trailingClause: string;
+  ofClause: string;
+  adjLabel: string;
+  wrappedTitle: string;
+} {
+  if (period.startsWith('year:')) {
+    const year = period.slice(5);
+    return {
+      openingClause: `In ${year}`,
+      trailingClause: `in ${year}`,
+      ofClause: `of ${year}`,
+      adjLabel: year,
+      wrappedTitle: `${year} PRESTO Wrapped`,
+    };
+  }
+  if (period === 'last-12m') {
+    return {
+      openingClause: 'Over the past 12 months',
+      trailingClause: 'over the past 12 months',
+      ofClause: 'of the past 12 months',
+      adjLabel: '12-month',
+      wrappedTitle: '12-Month PRESTO Wrapped',
+    };
+  }
+  return {
+    openingClause: 'Across your PRESTO history',
+    trailingClause: 'across all your trips',
+    ofClause: 'on record',
+    adjLabel: 'all-time',
+    wrappedTitle: 'All-Time PRESTO Wrapped',
+  };
+}
+
+function shortenAgencyName(agency: string): string {
+  for (const [pattern, short] of AGENCY_SHORT_LABELS) {
+    if (pattern.test(agency)) return short;
+  }
+  return agency.trim();
+}
+
+function formatEnglishList(items: string[]): string {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+function cleanSubwayStationUpper(raw: string): string {
+  const firstSegment = raw.split('→')[0]?.trim() || raw.trim();
+  const stripped = firstSegment
+    .replace(/\s+(?:SUBWAY\s+)?STATION$/i, '')
+    .replace(/\s+STN$/i, '')
+    .trim();
+  return (stripped || firstSegment).toUpperCase();
+}
+
+function toStationProseName(raw: string): string {
+  const upper = cleanSubwayStationUpper(raw);
+  return upper
+    .toLowerCase()
+    .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
+function splitRouteBadgeAndName(raw: string): {
+  code: string | null;
+  name: string;
+  prose: string;
+} {
+  const clean = raw.trim();
+  const match = /^(\d{1,3}[A-Z]?)\s+(.+)$/i.exec(clean);
+  if (match) {
+    const code = match[1].toUpperCase();
+    const rest = match[2].trim();
+    const proseRest = rest
+      .toLowerCase()
+      .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+    return {
+      code,
+      name: rest.toUpperCase(),
+      prose: `${code} ${proseRest}`,
+    };
+  }
+  return {
+    code: null,
+    name: clean.toUpperCase(),
+    prose: clean,
+  };
+}
+
+function formatCompactHourRange(range: string): string {
+  const parts = range.split('–').map((p) => p.trim());
+  if (parts.length !== 2) return range;
+  const startMatch = /^(\d+)\s*(AM|PM)$/i.exec(parts[0]);
+  const endMatch = /^(\d+)\s*(AM|PM)$/i.exec(parts[1]);
+  if (!startMatch || !endMatch) return range;
+  const startMer = startMatch[2].toUpperCase();
+  const endMer = endMatch[2].toUpperCase();
+  if (startMer === endMer) {
+    return `${startMatch[1]}–${endMatch[1]} ${endMer}`;
+  }
+  return `${startMatch[1]} ${startMer}–${endMatch[1]} ${endMer}`;
+}
+
+function formatAxisHourCode(hour: number): string {
+  const wrapped = ((hour % 24) + 24) % 24;
+  const h12 = wrapped % 12 === 0 ? 12 : wrapped % 12;
+  return `${h12}${wrapped < 12 ? 'A' : 'P'}`;
+}
+
+function parseClockTimeParts(timeLabel: string): {
+  clock: string;
+  meridiem: string;
+} {
+  const trimmed = timeLabel.trim();
+  const match = /^(\d{1,2}:\d{2})\s*([ap]\.?m\.?)/i.exec(trimmed);
+  if (match) {
+    return {
+      clock: match[1],
+      meridiem: match[2].toLowerCase().startsWith('p') ? 'PM' : 'AM',
+    };
+  }
+  return { clock: trimmed, meridiem: '' };
+}
+
+function toShortLocationLabel(raw: string): string {
+  const first = raw.split('→')[0]?.trim() || raw.trim();
+  const withoutTrailingStation = first
+    .replace(/\s+(?:SUBWAY\s+)?STATION$/i, '')
+    .trim();
+  if (
+    /^[A-Z0-9\s\-.'&/]+$/.test(withoutTrailingStation) &&
+    /[A-Z]{2,}/.test(withoutTrailingStation)
+  ) {
+    return withoutTrailingStation
+      .toLowerCase()
+      .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+  }
+  return withoutTrailingStation;
+}
+
+function formatFullMonth(monthKey: string, includeYear: boolean): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m)) return monthKey;
+  const date = new Date(Date.UTC(y, m - 1, 1));
+  const full = UTC_FULL_MONTH_FORMATTER.format(date);
+  return includeYear ? `${full} ${y}` : full;
+}
+
+function buildTwelveMonthSeries(
+  year: number,
+  buckets: MonthBucket[],
+): Array<{
+  key: string;
+  axisTick: string;
+  fullLabel: string;
+  taps: number;
+  spentCents: number;
+}> {
+  const byKey = new Map(buckets.map((b) => [b.key, b]));
+  return MONTH_LETTERS.map((letter, idx) => {
+    const key = `${year}-${String(idx + 1).padStart(2, '0')}`;
+    const existing = byKey.get(key);
+    const fullLabel = UTC_FULL_MONTH_FORMATTER.format(
+      new Date(Date.UTC(year, idx, 1)),
+    );
+    return {
+      key,
+      axisTick: letter,
+      fullLabel,
+      taps: existing?.taps ?? 0,
+      spentCents: existing?.spentCents ?? 0,
+    };
+  });
+}
+
+function buildPieSlicePath(
+  cx: number,
+  cy: number,
+  r: number,
+  startAngleRad: number,
+  endAngleRad: number,
+): string {
+  const x1 = cx + r * Math.cos(startAngleRad);
+  const y1 = cy + r * Math.sin(startAngleRad);
+  const x2 = cx + r * Math.cos(endAngleRad);
+  const y2 = cy + r * Math.sin(endAngleRad);
+  const largeArcFlag = endAngleRad - startAngleRad > Math.PI ? 1 : 0;
+  return `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+}
+
+function splitPersonaHeadline(title: string): [string, string] {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return ['TRANSIT', 'RIDER'];
+  if (words.length === 1) return [words[0].toUpperCase(), 'RIDER'];
+  if (words.length === 2) {
+    return [words[0].toUpperCase(), words[1].toUpperCase()];
+  }
+  const last = words[words.length - 1].toUpperCase();
+  const rest = words.slice(0, -1).join(' ').toUpperCase();
+  return [rest, last];
+}
+
+function buildRankedListSlide({
+  items,
+  isSubway,
+  beat1,
+  beat3,
+  slideRunKey,
+  showSubwayBadges,
+}: {
+  items: RankedStatItem[];
+  isSubway?: boolean;
+  beat1: string;
+  beat3: React.ReactNode;
+  slideRunKey: number;
+  showSubwayBadges?: boolean;
+}) {
+  const visible = items.slice(0, 5);
+  const maxCount = Math.max(1, ...visible.map((item) => item.count));
+  const barFills = [
+    '#B8522E',
+    '#141415',
+    'rgba(20, 20, 21, 0.8)',
+    'rgba(20, 20, 21, 0.6)',
+    'rgba(20, 20, 21, 0.45)',
+  ];
+  const badgeFills = [
+    '#B8522E',
+    '#141415',
+    'rgba(20, 20, 21, 0.85)',
+    'rgba(20, 20, 21, 0.7)',
+    'rgba(20, 20, 21, 0.55)',
+  ];
+
+  return (
+    <div
+      key={`ranked-${slideRunKey}`}
+      className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+    >
+      <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+        {beat1}
+      </p>
+
+      <div className="wrapped-beat-2 space-y-4">
+        {visible.map((item, idx) => {
+          const widthPct = Math.max(6, Math.round((item.count / maxCount) * 100));
+          if (isSubway) {
+            const stationUpper = cleanSubwayStationUpper(item.label);
+            const lineNums = showSubwayBadges
+              ? getSubwayLineNumbersForStation(item.label)
+              : [];
+            return (
+              <div key={item.label} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={cn(
+                        'font-wrapped-mono shrink-0 text-sm font-bold',
+                        idx === 0 ? 'text-[#B8522E]' : 'text-[#141415]/55',
+                      )}
+                    >
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span
+                      className={cn(
+                        'font-display truncate tracking-wide text-[#141415]',
+                        idx === 0
+                          ? 'text-xl font-black'
+                          : 'text-lg font-extrabold',
+                      )}
+                    >
+                      {stationUpper}
+                    </span>
+                    {lineNums.length > 0 ? (
+                      <span className="inline-flex shrink-0 items-center gap-1">
+                        {lineNums.map((num) => {
+                          const style = TTC_LINE_BADGE_STYLE[num];
+                          return (
+                            <span
+                              key={num}
+                              className="font-display inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] leading-none font-black"
+                              style={{
+                                backgroundColor: style?.bg ?? '#141415',
+                                color: style?.fg ?? '#FFFFFF',
+                              }}
+                              aria-label={style?.name ?? `Line ${num}`}
+                            >
+                              {num}
+                            </span>
+                          );
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span
+                    className={cn(
+                      'font-wrapped-mono shrink-0 text-sm font-bold tabular-nums',
+                      idx === 0 ? 'text-[#B8522E]' : 'text-[#141415]',
+                    )}
+                  >
+                    {item.count.toLocaleString('en-CA')}{' '}
+                    <span className="text-xs font-normal text-[#141415]/55">
+                      ({item.sharePct}%)
+                    </span>
+                  </span>
+                </div>
+                <div
+                  className={cn(
+                    'overflow-hidden rounded-full bg-[#141415]/10',
+                    idx === 0 ? 'h-2.5' : 'h-2',
+                  )}
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-700"
+                    style={{
+                      width: `${widthPct}%`,
+                      backgroundColor: barFills[idx] ?? 'rgba(20,20,21,0.45)',
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          }
+
+          const parsed = splitRouteBadgeAndName(item.label);
+          return (
+            <div key={item.label} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="font-wrapped-mono shrink-0 rounded px-2 py-0.5 text-xs font-bold text-white"
+                    style={{
+                      backgroundColor:
+                        badgeFills[idx] ?? 'rgba(20, 20, 21, 0.55)',
+                    }}
+                  >
+                    {parsed.code ?? `#${idx + 1}`}
+                  </span>
+                  <span
+                    className={cn(
+                      'font-display truncate tracking-wide text-[#141415]',
+                      idx === 0
+                        ? 'text-xl font-black'
+                        : 'text-lg font-extrabold',
+                    )}
+                  >
+                    {parsed.name}
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    'font-wrapped-mono shrink-0 text-sm font-bold tabular-nums',
+                    idx === 0 ? 'text-[#B8522E]' : 'text-[#141415]',
+                  )}
+                >
+                  {item.count.toLocaleString('en-CA')}{' '}
+                  {item.count === 1 ? 'tap' : 'taps'}
+                </span>
+              </div>
+              <div
+                className={cn(
+                  'overflow-hidden rounded-full bg-[#141415]/10',
+                  idx === 0 ? 'h-2.5' : 'h-2',
+                )}
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-700"
+                  style={{
+                    width: `${widthPct}%`,
+                    backgroundColor: barFills[idx] ?? 'rgba(20,20,21,0.45)',
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+        {beat3}
+      </p>
+    </div>
+  );
+}
 
 export function WrappedSlideshow({
   summary,
   visibleModes,
-  periodKey,
   availablePeriods,
   effectivePeriod,
   onSelectPeriod,
@@ -112,13 +546,25 @@ export function WrappedSlideshow({
   const [slideIndex, setSlideIndex] = useState<number>(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [controlsOpen, setControlsOpen] = useState<boolean>(false);
   const [slideRunKey, setSlideRunKey] = useState<number>(0);
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipeHandledRef = useRef<boolean>(false);
 
   const safeIndex = Math.min(slideIndex, Math.max(0, slides.length - 1));
-  const currentSlide = slides[safeIndex];
+  const currentSlide: WrappedSlideMeta | undefined = slides[safeIndex];
+  const activeAccent = currentSlide?.accentColor ?? '#155748';
+  const activeSecondary = currentSlide?.secondaryColor ?? '#B5D36A';
+  const periodCopy = useMemo(
+    () => getPeriodCopyParts(effectivePeriod),
+    [effectivePeriod],
+  );
+
+  const scatteredTiles = useMemo(
+    () => (currentSlide ? getScatteredTilesForSlide(currentSlide.id) : []),
+    [currentSlide],
+  );
 
   const goNext = useCallback(
     (isAuto: boolean) => {
@@ -200,6 +646,14 @@ export function WrappedSlideshow({
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
+      } else if (e.key === 'Escape') {
+        if (controlsOpen) {
+          e.preventDefault();
+          setControlsOpen(false);
+        } else if (onExit) {
+          e.preventDefault();
+          onExit();
+        }
       } else if (e.key === ' ') {
         if (
           target &&
@@ -217,7 +671,7 @@ export function WrappedSlideshow({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [goNext, goPrev, togglePaused]);
+  }, [controlsOpen, goNext, goPrev, onExit, togglePaused]);
 
   function handleStageClick(e: MouseEvent<HTMLDivElement>) {
     if (swipeHandledRef.current) {
@@ -231,6 +685,11 @@ export function WrappedSlideshow({
         'button, a, input, select, label, [role="switch"], [data-no-slide-nav]',
       )
     ) {
+      return;
+    }
+
+    if (controlsOpen) {
+      setControlsOpen(false);
       return;
     }
 
@@ -257,7 +716,7 @@ export function WrappedSlideshow({
   function handleTouchEnd(e: TouchEvent<HTMLDivElement>) {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || e.changedTouches.length !== 1) return;
+    if (!start || e.changedTouches.length !== 1 || controlsOpen) return;
 
     const touch = e.changedTouches[0];
     const dx = touch.clientX - start.x;
@@ -276,706 +735,1031 @@ export function WrappedSlideshow({
     }
   }
 
-  function renderSlideContent() {
+  const rankedModes = useMemo(
+    () =>
+      [...visibleModes]
+        .filter((m) => m.taps > 0)
+        .sort((a, b) => b.taps - a.taps),
+    [visibleModes],
+  );
+
+  function renderSlideBody() {
     if (!currentSlide) return null;
+
+    if (currentSlide.isFlair) {
+      return (
+        <div
+          key={`${currentSlide.id}-${slideRunKey}`}
+          className="pointer-events-none relative h-full w-full flex-1"
+        >
+          <div className="wrapped-beat-1 absolute inset-x-0 top-[202px] px-6 text-center">
+            <div className="font-display text-lg font-extrabold tracking-[0.2em] text-[#141415] uppercase">
+              {currentSlide.eyebrow}
+            </div>
+          </div>
+          <div className="wrapped-beat-2 absolute inset-x-6 top-[326px] flex h-[180px] items-center justify-center">
+            <div className="w-full border-b-[6px] border-white bg-[#0B0B0C] px-5 py-6 text-center shadow-2xl">
+              <h1 className="font-display text-[30px] leading-[1.06] font-black tracking-[0.08em] text-white uppercase sm:text-[34px]">
+                {currentSlide.flairTitle ?? currentSlide.title}
+              </h1>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     switch (currentSlide.id) {
       case 'taps':
         return (
-          <div className="mx-auto flex w-full max-w-2xl flex-col justify-center gap-6 py-2">
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                You tapped your card
-              </h2>
-              <div className="flex flex-wrap items-baseline gap-3 pt-1">
-                <AnimatedNumber
-                  id="wrapped-total-taps"
-                  value={summary.totalTaps}
-                  sound
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-6xl font-extrabold tracking-tight text-foreground sm:text-8xl"
-                />
-                <span className="text-xl font-bold text-muted-foreground sm:text-2xl">
-                  {summary.totalTaps === 1 ? 'time' : 'times'}
-                </span>
-              </div>
-              <p className="text-sm text-muted-foreground sm:text-base">
-                Across {summary.activeDays}{' '}
-                {summary.activeDays === 1 ? 'active day' : 'active days'} in{' '}
-                {summary.periodLabel}.
-              </p>
-            </div>
+          <div
+            key={`taps-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              {periodCopy.openingClause}, you tapped your PRESTO card all over
+              the city. To be precise, you tapped it…
+            </p>
 
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card/85 px-4 py-3.5 shadow-xs">
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Paired Trips
-                </span>
-                <AnimatedNumber
-                  value={summary.totalTrips}
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-2xl font-bold text-foreground sm:text-3xl"
-                />
-                <span className="text-xs text-muted-foreground">
-                  GO pairs combined
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card/85 px-4 py-3.5 shadow-xs">
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Unique Stops
-                </span>
-                <AnimatedNumber
-                  value={summary.uniqueStopsCount}
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-2xl font-bold text-foreground sm:text-3xl"
-                />
-                <span className="text-xs text-muted-foreground">
-                  Stations &amp; stops visited
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 'spend':
-        return (
-          <div className="mx-auto flex w-full max-w-2xl flex-col justify-center gap-6 py-2">
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Total money spent
-              </h2>
-              <div className="pt-1">
-                <AnimatedNumber
-                  id="wrapped-total-spent"
-                  value={summary.totalSpentCents}
-                  format="currency-cents"
-                  sound
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-6xl font-extrabold tracking-tight text-foreground sm:text-8xl"
-                />
-              </div>
-              <p className="text-sm text-muted-foreground sm:text-base">
-                Averaging {formatCad(summary.avgTapCents)} per tap and{' '}
-                {formatCad(summary.avgTripCents)} per trip.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card/85 px-4 py-3.5 shadow-xs">
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Total Reloaded
-                </span>
-                <AnimatedNumber
-                  value={summary.totalLoadedCents}
-                  format="currency-cents"
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-2xl font-bold text-foreground sm:text-3xl"
-                />
-                <span className="text-xs text-muted-foreground">
-                  {summary.loadCount}{' '}
-                  {summary.loadCount === 1 ? 'card load' : 'card loads'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card/85 px-4 py-3.5 shadow-xs">
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Highest Single Fare
-                </span>
-                {summary.mostExpensiveTrip ? (
-                  <>
-                    <AnimatedNumber
-                      value={summary.mostExpensiveTrip.spentCents}
-                      format="currency-cents"
-                      immediate
-                      replayKey={slideRunKey}
-                      className="text-2xl font-bold text-foreground sm:text-3xl"
-                    />
-                    <span className="text-xs break-words text-muted-foreground">
-                      {summary.mostExpensiveTrip.label}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-2xl font-bold text-foreground">—</span>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-
-      case 'transfers':
-        return (
-          <div className="mx-auto flex w-full max-w-2xl flex-col justify-center gap-6 py-2">
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Free transfer share
-              </h2>
-              <div className="flex flex-wrap items-baseline gap-3 pt-1">
-                <AnimatedNumber
-                  id="wrapped-free-transfers"
-                  value={summary.freeTransferPct}
-                  format="percent"
-                  sound
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-6xl font-extrabold tracking-tight text-foreground sm:text-8xl"
-                />
-                <span className="text-lg font-semibold text-muted-foreground sm:text-2xl">
-                  of all taps
-                </span>
-              </div>
-              <p className="text-sm text-muted-foreground sm:text-base">
-                {summary.freeTransferCount} of {summary.totalTaps} taps were free
-                transfers, saving roughly{' '}
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  {formatCad(summary.estimatedTransferSavingsCents)}
-                </span>
-                .
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card/85 px-4 py-4 shadow-xs">
-              <div className="flex items-center justify-between text-xs font-medium text-foreground sm:text-sm">
-                <span>Free transfer ratio</span>
-                <span className="font-mono tabular-nums">
-                  {summary.freeTransferCount} / {summary.totalTaps}
-                </span>
-              </div>
-              <AnimatedBar
-                widthPct={summary.freeTransferPct}
+            <div className="wrapped-beat-2">
+              <AnimatedNumber
+                id="wrapped-total-taps"
+                value={summary.totalTaps}
+                duration={1.3}
                 immediate
+                mono={false}
+                sound
                 replayKey={slideRunKey}
+                className="font-display block text-[72px] leading-none font-black tracking-tight text-[#155748]"
               />
+              <div className="font-display mt-0.5 text-3xl font-extrabold tracking-tight text-[#141415]">
+                {summary.totalTaps === 1 ? 'time' : 'times'}
+              </div>
             </div>
+
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              {summary.freeTransferCount > 0 ? (
+                <>
+                  <span className="font-black text-[#155748]">
+                    {summary.freeTransferCount.toLocaleString('en-CA')}
+                  </span>{' '}
+                  of those were free transfers. Not too shabby!
+                </>
+              ) : (
+                <>
+                  Across{' '}
+                  <span className="font-black text-[#155748]">
+                    {summary.activeDays.toLocaleString('en-CA')}
+                  </span>{' '}
+                  active {summary.activeDays === 1 ? 'day' : 'days'} and{' '}
+                  {summary.uniqueStopsCount.toLocaleString('en-CA')} unique{' '}
+                  {summary.uniqueStopsCount === 1 ? 'stop' : 'stops'}.
+                </>
+              )}
+            </p>
           </div>
         );
 
-      case 'modes':
+      case 'spend': {
+        const wholeDollars = Math.floor(summary.totalSpentCents / 100);
+        const centsPart = String(summary.totalSpentCents % 100).padStart(
+          2,
+          '0',
+        );
+        const agencyNames = Array.from(
+          new Set(
+            summary.topAgencies
+              .slice(0, 3)
+              .map((a) => shortenAgencyName(a.label))
+              .filter(Boolean),
+          ),
+        );
+        const agencyClause = formatEnglishList(agencyNames);
+        const isFiveDigitsOrMore = wholeDollars >= 10000;
+
+        return (
+          <div
+            key={`spend-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              All those trips added up. Across the GTHA, you spent…
+            </p>
+
+            <div className="wrapped-beat-2">
+              <div
+                id="wrapped-total-spent"
+                className={cn(
+                  'font-display leading-none font-black tracking-tight text-[#155748] tabular-nums',
+                  isFiveDigitsOrMore
+                    ? 'text-[56px] sm:text-[62px]'
+                    : 'text-[66px] sm:text-[72px]',
+                )}
+              >
+                <AnimatedNumber
+                  value={wholeDollars}
+                  format="currency-dollars"
+                  duration={1.3}
+                  immediate
+                  mono={false}
+                  sound
+                  replayKey={slideRunKey}
+                />
+                <span
+                  className={cn(
+                    isFiveDigitsOrMore ? 'text-[32px]' : 'text-[40px]',
+                  )}
+                >
+                  .{centsPart}
+                </span>
+              </div>
+            </div>
+
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              That’s an average of{' '}
+              <span className="font-wrapped-mono font-bold text-[#155748]">
+                {formatCad(summary.avgTapCents)}
+              </span>{' '}
+              per tap{agencyClause ? ` across ${agencyClause}` : ''}.
+            </p>
+          </div>
+        );
+      }
+
+      case 'transfers': {
+        const exactPct =
+          summary.totalTaps > 0
+            ? Math.round(
+                (summary.freeTransferCount / summary.totalTaps) * 1000,
+              ) / 10
+            : 0;
+        return (
+          <div
+            key={`transfers-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              You knew how to work the 2-hour window. Without paying a cent
+              extra…
+            </p>
+
+            <div className="wrapped-beat-2 space-y-2">
+              <AnimatedNumber
+                id="wrapped-free-transfers"
+                value={exactPct}
+                format="percent-1dp"
+                duration={1.3}
+                immediate
+                mono={false}
+                sound
+                replayKey={slideRunKey}
+                className="font-display block text-[72px] leading-none font-black tracking-tight text-[#155748]"
+              />
+              <div className="font-display text-2xl font-extrabold text-[#141415]">
+                of your taps cost $0.00
+              </div>
+            </div>
+
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              {summary.freeTransferCount > 0 ? (
+                <>
+                  {summary.freeTransferCount.toLocaleString('en-CA')} free{' '}
+                  {summary.freeTransferCount === 1 ? 'transfer' : 'transfers'}{' '}
+                  kept roughly{' '}
+                  <span className="font-black text-[#155748]">
+                    ~{formatCad(summary.estimatedTransferSavingsCents)}
+                  </span>{' '}
+                  in your pocket.
+                </>
+              ) : (
+                <>
+                  Every single ride was charged individually on{' '}
+                  <span className="font-black text-[#155748]">
+                    {summary.totalTaps.toLocaleString('en-CA')}
+                  </span>{' '}
+                  paid taps.
+                </>
+              )}
+            </p>
+          </div>
+        );
+      }
+
+      case 'top-mode': {
+        const topMode = rankedModes[0];
+        if (!topMode) return null;
+        const labelLen = topMode.label.length;
+        const sizeClass =
+          labelLen <= 6
+            ? 'text-[68px] sm:text-[72px]'
+            : labelLen <= 9
+              ? 'text-[54px] sm:text-[58px]'
+              : 'text-[46px] sm:text-[50px]';
+
+        return (
+          <div
+            key={`top-mode-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              {rankedModes.length > 1
+                ? 'You took buses, subways, streetcars, and trains. But one mode was clearly your favourite:'
+                : 'One transit mode carried your PRESTO card everywhere you went:'}
+            </p>
+
+            <div className="wrapped-beat-2">
+              <div
+                className={cn(
+                  'font-display leading-none font-black tracking-tight text-[#1B3B6F]',
+                  sizeClass,
+                )}
+              >
+                {topMode.label}
+              </div>
+              <div className="font-display mt-1 text-3xl font-extrabold tracking-tight text-[#141415] tabular-nums">
+                {topMode.taps.toLocaleString('en-CA')}{' '}
+                {topMode.taps === 1 ? 'tap' : 'taps'}
+              </div>
+            </div>
+
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              That’s <span className="font-black text-[#1B3B6F]">{topMode.sharePct}%</span>{' '}
+              of every tap you made {periodCopy.trailingClause}.
+            </p>
+          </div>
+        );
+      }
+
+      case 'modes': {
+        const totalModeTaps = Math.max(
+          1,
+          rankedModes.reduce((sum, m) => sum + m.taps, 0),
+        );
+        let cursorRad = -Math.PI / 2;
+        const slices = rankedModes.map((mode, idx) => {
+          const frac = mode.taps / totalModeTaps;
+          const start = cursorRad;
+          const sweep = frac * Math.PI * 2;
+          const end = start + sweep;
+          cursorRad = end;
+          return {
+            mode,
+            color: WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0',
+            start,
+            end,
+          };
+        });
+
         return (
           <div
             id="wrapped-mode-breakdown"
-            className="mx-auto flex w-full max-w-3xl flex-col gap-4"
+            key={`modes-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-6 px-6 pt-[88px] pb-8"
           >
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Transit Mode Breakdown
-              </h2>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Taps across Subway, Bus, Streetcar, GO Train, and UP Express
-              </p>
-            </div>
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              Subways, buses, streetcars, and trains—here’s how you got around…
+            </p>
 
-            <ModeBreakdownChart
-              modes={visibleModes}
-              periodKey={`${periodKey}-slide`}
-              replayKey={slideRunKey}
-              immediate
-              expanded
-            />
+            <div className="wrapped-beat-2 flex flex-col items-center">
+              {rankedModes.length > 0 ? (
+                <svg
+                  viewBox="0 0 220 220"
+                  className="h-[200px] w-[200px] drop-shadow-[0_10px_22px_rgba(20,20,21,0.14)]"
+                  role="img"
+                  aria-label="Transit mode breakdown pie chart"
+                >
+                  {slices.length === 1 ? (
+                    <circle
+                      cx={110}
+                      cy={110}
+                      r={96}
+                      fill={slices[0].color}
+                      stroke="#F6F5F0"
+                      strokeWidth={3}
+                    >
+                      <title>
+                        {slices[0].mode.label}: {slices[0].mode.taps} taps (
+                        {slices[0].mode.sharePct}%)
+                      </title>
+                    </circle>
+                  ) : (
+                    slices.map((s) => (
+                      <path
+                        key={s.mode.id}
+                        d={buildPieSlicePath(110, 110, 96, s.start, s.end)}
+                        fill={s.color}
+                        stroke="#F6F5F0"
+                        strokeWidth={3}
+                        strokeLinejoin="round"
+                      >
+                        <title>
+                          {s.mode.label}: {s.mode.taps} taps ({s.mode.sharePct}%)
+                        </title>
+                      </path>
+                    ))
+                  )}
+                </svg>
+              ) : (
+                <p className="text-sm text-[#141415]/60">
+                  No transit mode taps recorded in this period.
+                </p>
+              )}
+
+              <div className="mt-5 w-full space-y-2">
+                {rankedModes.map((mode, idx) => {
+                  const swatchColor =
+                    WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0';
+                  return (
+                    <div
+                      key={mode.id}
+                      data-mode={mode.id}
+                      className="flex items-center justify-between text-sm"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-xs"
+                          style={{ backgroundColor: swatchColor }}
+                          aria-hidden="true"
+                        />
+                        <span className="font-display font-extrabold text-[#141415]">
+                          {mode.label}
+                        </span>
+                      </div>
+                      <span className="font-wrapped-mono text-[#141415]/85 tabular-nums">
+                        <strong
+                          className={idx === 1 ? 'text-[#1B3B6F]' : undefined}
+                        >
+                          {mode.taps.toLocaleString('en-CA')}
+                        </strong>{' '}
+                        · {mode.sharePct}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         );
+      }
 
-      case 'subway':
+      case 'subway': {
+        const topStation = summary.topSubwayStations[0];
+        if (!topStation) return null;
         return (
-          <div
-            id="wrapped-subway-section"
-            className="mx-auto flex w-full max-w-2xl flex-col gap-4"
-          >
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Top 5 Subway Stations
-              </h2>
-            </div>
-
-            <div className="rounded-xl border border-border bg-card/85 p-4 shadow-xs sm:p-5">
-              <RankedList
-                items={summary.topSubwayStations}
-                showSublabel={false}
-                showShare
-                immediate
-                replayKey={slideRunKey}
-              />
-            </div>
-
-            {summary.mostRiddenSubwayLine ? (
-              <div
-                id="wrapped-top-subway-line"
-                className="flex flex-col gap-1.5 rounded-xl border border-border bg-card/90 px-4 py-3.5 shadow-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                    Most Ridden Line
-                  </span>
-                  <Badge variant="secondary" className="font-mono text-[11px]">
-                    #1 Line
-                  </Badge>
-                </div>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-base font-bold text-foreground sm:text-lg">
-                    {summary.mostRiddenSubwayLine.label}
-                  </span>
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums sm:text-sm">
-                    <AnimatedNumber
-                      value={summary.mostRiddenSubwayLine.count}
-                      immediate
-                      replayKey={slideRunKey}
-                    />{' '}
-                    {summary.mostRiddenSubwayLine.count === 1 ? 'tap' : 'taps'}{' '}
-                    ({summary.mostRiddenSubwayLine.sharePct}%) ·{' '}
-                    {formatCad(summary.mostRiddenSubwayLine.spentCents)}
-                  </span>
-                </div>
-              </div>
-            ) : null}
+          <div id="wrapped-subway-section" className="flex flex-1 flex-col">
+            {buildRankedListSlide({
+              items: summary.topSubwayStations,
+              isSubway: true,
+              showSubwayBadges: true,
+              beat1:
+                'Every commuter has their home turf. Your most-tapped subway stations were…',
+              beat3: (
+                <>
+                  <span className="font-black text-[#B8522E]">
+                    {toStationProseName(topStation.label)}
+                  </span>{' '}
+                  took #1—{topStation.sharePct}% of all your subway taps.
+                </>
+              ),
+              slideRunKey,
+            })}
           </div>
         );
+      }
 
-      case 'bus':
+      case 'bus': {
+        const usingRoutes = summary.topBusRoutes.length > 0;
+        const items = usingRoutes
+          ? summary.topBusRoutes
+          : summary.topBusStops;
+        const topItem = items[0];
+        if (!topItem) return null;
+        const parsedTop = splitRouteBadgeAndName(topItem.label);
+
         return (
-          <div
-            id="wrapped-bus-section"
-            className="mx-auto flex w-full max-w-4xl flex-col gap-4"
-          >
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Top Bus Routes &amp; Stops
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card/85 p-4 shadow-xs">
-                <span className="text-xs font-bold text-muted-foreground">
-                  Top 5 Bus Routes
-                </span>
-                {summary.topBusRoutes.length > 0 ? (
-                  <RankedList
-                    items={summary.topBusRoutes}
-                    immediate
-                    replayKey={slideRunKey}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No named bus routes in this period.
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card/85 p-4 shadow-xs">
-                <span className="text-xs font-bold text-muted-foreground">
-                  Top 5 Bus Stops
-                </span>
-                {summary.topBusStops.length > 0 ? (
-                  <RankedList
-                    items={summary.topBusStops}
-                    immediate
-                    replayKey={slideRunKey}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No bus stops recorded in this period.
-                  </p>
-                )}
-              </div>
-            </div>
+          <div id="wrapped-bus-section" className="flex flex-1 flex-col">
+            {buildRankedListSlide({
+              items,
+              beat1: usingRoutes
+                ? 'Above ground, you kept things moving. Your top bus routes were…'
+                : 'Above ground, you kept things moving. Your top bus stops were…',
+              beat3: usingRoutes ? (
+                <>
+                  The{' '}
+                  <span className="font-black text-[#B8522E]">
+                    {parsedTop.prose}
+                  </span>{' '}
+                  was your go-to bus, with {topItem.count.toLocaleString('en-CA')}{' '}
+                  {topItem.count === 1 ? 'tap' : 'taps'}{' '}
+                  {periodCopy.trailingClause}.
+                </>
+              ) : (
+                <>
+                  <span className="font-black text-[#B8522E]">
+                    {topItem.label}
+                  </span>{' '}
+                  was your top bus stop, with{' '}
+                  {topItem.count.toLocaleString('en-CA')}{' '}
+                  {topItem.count === 1 ? 'tap' : 'taps'}.
+                </>
+              ),
+              slideRunKey,
+            })}
           </div>
         );
+      }
 
-      case 'streetcar':
+      case 'streetcar': {
+        const usingRoutes = summary.topStreetcarRoutes.length > 0;
+        const items = usingRoutes
+          ? summary.topStreetcarRoutes
+          : summary.topStreetcarStops;
+        const topItem = items[0];
+        if (!topItem) return null;
+        const parsedTop = splitRouteBadgeAndName(topItem.label);
+
         return (
-          <div
-            id="wrapped-streetcar-section"
-            className="mx-auto flex w-full max-w-4xl flex-col gap-4"
-          >
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Top Streetcar Routes &amp; Stops
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card/85 p-4 shadow-xs">
-                <span className="text-xs font-bold text-muted-foreground">
-                  Top 5 Streetcar Routes
-                </span>
-                {summary.topStreetcarRoutes.length > 0 ? (
-                  <RankedList
-                    items={summary.topStreetcarRoutes}
-                    immediate
-                    replayKey={slideRunKey}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No streetcar routes in this period.
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card/85 p-4 shadow-xs">
-                <span className="text-xs font-bold text-muted-foreground">
-                  Top 5 Streetcar Stops
-                </span>
-                {summary.topStreetcarStops.length > 0 ? (
-                  <RankedList
-                    items={summary.topStreetcarStops}
-                    immediate
-                    replayKey={slideRunKey}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No streetcar stops recorded in this period.
-                  </p>
-                )}
-              </div>
-            </div>
+          <div id="wrapped-streetcar-section" className="flex flex-1 flex-col">
+            {buildRankedListSlide({
+              items,
+              beat1: usingRoutes
+                ? 'And when you rode the rails downtown, these streetcars carried you…'
+                : 'And when you rode the rails downtown, these streetcar stops led the way…',
+              beat3: (
+                <>
+                  <span className="font-black text-[#B8522E]">
+                    {usingRoutes ? parsedTop.prose : topItem.label}
+                  </span>{' '}
+                  led your downtown trips with{' '}
+                  {topItem.count.toLocaleString('en-CA')}{' '}
+                  {topItem.count === 1 ? 'tap' : 'taps'}.
+                </>
+              ),
+              slideRunKey,
+            })}
           </div>
         );
+      }
 
-      case 'time-of-day':
+      case 'time-of-day': {
+        const hours = summary.hourlyBreakdown;
+        const maxHourTaps = Math.max(1, ...hours.map((h) => h.taps));
+        const primaryPeakHour =
+          hours.reduce<(typeof hours)[number] | null>(
+            (best, cur) =>
+              cur.taps > (best?.taps ?? 0) ? cur : best,
+            null,
+          )?.hour ?? null;
+
+        const isPrimaryMorning =
+          primaryPeakHour !== null && primaryPeakHour >= 6 && primaryPeakHour < 12;
+        const secondaryCandidate = hours
+          .filter((h) => {
+            if (h.hour === primaryPeakHour || h.taps <= 0) return false;
+            if (isPrimaryMorning) {
+              return h.hour >= 15 && h.hour <= 20;
+            }
+            return h.hour >= 6 && h.hour < 12;
+          })
+          .reduce<(typeof hours)[number] | null>(
+            (best, cur) =>
+              cur.taps > (best?.taps ?? 0) ? cur : best,
+            null,
+          );
+        const secondaryPeakHour =
+          secondaryCandidate && secondaryCandidate.taps >= maxHourTaps * 0.4
+            ? secondaryCandidate.hour
+            : null;
+
+        const dominantTod = [...summary.timeOfDayBuckets].sort(
+          (a, b) => b.taps - a.taps,
+        )[0];
+
+        let riderIdentity = "You're a steady all-hours rider.";
+        let rushDescriptor = 'midday';
+        if (dominantTod?.id === 'early-day') {
+          riderIdentity = 'You’re definitely a morning regular.';
+          rushDescriptor = 'morning-rush';
+        } else if (dominantTod?.id === 'mid-day') {
+          riderIdentity = 'You’re mostly a midday rider.';
+          rushDescriptor = 'midday';
+        } else if (dominantTod?.id === 'evening') {
+          riderIdentity = 'You’re an evening commuter at heart.';
+          rushDescriptor = 'evening-rush';
+        } else if (dominantTod?.id === 'late') {
+          riderIdentity = 'You thrive on the late-night network.';
+          rushDescriptor = 'late-night';
+        }
+
+        const fixedAnchorIndices = new Set([0, 6, 15, 19]);
+
         return (
           <div
             id="wrapped-tod-section"
-            className="mx-auto flex w-full max-w-3xl flex-col gap-4"
+            key={`tod-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
           >
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              {riderIdentity} Your average tap was{' '}
+              <span
+                id="wrapped-avg-time"
+                className="font-black text-[#4E2647]"
+              >
+                {summary.avgTimeOfDayLabel ?? '—'}
               </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                When you usually ride
-              </h2>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Hour-by-hour taps across TTC service hours (6 AM–2 AM ET)
-              </p>
-            </div>
+              , peaking at…
+            </p>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-4 py-3 shadow-xs">
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Average Tap Time
-                </span>
-                <span
-                  id="wrapped-avg-time"
-                  className="font-mono text-xl font-bold text-foreground tabular-nums sm:text-2xl"
-                >
-                  {summary.avgTimeOfDayLabel ?? '—'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-4 py-3 shadow-xs">
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Peak Hour
-                </span>
-                <span className="font-mono text-base font-bold text-foreground tabular-nums sm:text-lg">
+            <div className="wrapped-beat-2">
+              <div className="mb-6 flex items-baseline justify-between gap-2">
+                <span className="font-display text-4xl font-black tracking-tight text-[#4E2647] tabular-nums sm:text-5xl">
                   {summary.peakHourLabel
-                    ? `${summary.peakHourLabel} (${summary.peakHourTrips})`
+                    ? formatCompactHourRange(summary.peakHourLabel)
                     : '—'}
                 </span>
+                <span className="font-wrapped-mono text-sm font-bold text-[#141415]/75 tabular-nums">
+                  {summary.peakHourTrips.toLocaleString('en-CA')}{' '}
+                  {summary.peakHourTrips === 1 ? 'tap' : 'taps'}
+                </span>
+              </div>
+
+              <div className="flex h-44 items-end gap-[5px] border-b border-[#141415]/20 pb-2">
+                {hours.map((bucket) => {
+                  const ratio = bucket.taps / maxHourTaps;
+                  const heightPct =
+                    bucket.taps === 0 ? 3 : Math.max(8, Math.round(ratio * 100));
+                  const isPrimary = bucket.hour === primaryPeakHour;
+                  const isSecondary = bucket.hour === secondaryPeakHour;
+                  const opacity = Math.min(
+                    0.58,
+                    Math.max(0.14, +(0.12 + ratio * 0.48).toFixed(2)),
+                  );
+                  const backgroundColor = isPrimary
+                    ? '#4E2647'
+                    : isSecondary
+                      ? '#B8522E'
+                      : `rgba(20, 20, 21, ${bucket.taps === 0 ? 0.08 : opacity})`;
+
+                  return (
+                    <div
+                      key={bucket.hour}
+                      className="flex-1 rounded-t transition-[height] duration-500"
+                      style={{
+                        height: `${heightPct}%`,
+                        backgroundColor,
+                      }}
+                      title={`${bucket.range}: ${bucket.taps} ${bucket.taps === 1 ? 'tap' : 'taps'} (${bucket.sharePct}%)`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div
+                className="font-wrapped-mono grid gap-[5px] pt-2.5 text-center text-[11px] font-bold tabular-nums"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.max(1, hours.length)}, minmax(0, 1fr))`,
+                }}
+              >
+                {hours.map((bucket, idx) => {
+                  const isPeakTick =
+                    bucket.hour === primaryPeakHour ||
+                    bucket.hour === secondaryPeakHour;
+                  const isFixedAnchor = fixedAnchorIndices.has(idx);
+                  const tooCloseToFixedAnchor =
+                    !isFixedAnchor &&
+                    Array.from(fixedAnchorIndices).some(
+                      (a) => Math.abs(a - idx) <= 1,
+                    );
+                  const shouldShow =
+                    isFixedAnchor || (isPeakTick && !tooCloseToFixedAnchor);
+                  const labelText =
+                    idx === 19
+                      ? '2A'
+                      : formatAxisHourCode(bucket.hour);
+
+                  return (
+                    <span
+                      key={bucket.hour}
+                      className={cn(
+                        'whitespace-nowrap',
+                        idx === 0 && 'text-left',
+                        idx === hours.length - 1 && 'text-right',
+                        !isPeakTick && 'text-[#141415]/60',
+                      )}
+                      style={
+                        isPeakTick
+                          ? {
+                              color:
+                                bucket.hour === primaryPeakHour
+                                  ? '#4E2647'
+                                  : '#B8522E',
+                            }
+                          : undefined
+                      }
+                    >
+                      {shouldShow ? labelText : ''}
+                    </span>
+                  );
+                })}
               </div>
             </div>
 
-            <TimeOfDayChart
-              hours={summary.hourlyBreakdown}
-              overnightTaps={summary.overnightTaps}
-              periodKey={`${periodKey}-slide`}
-              replayKey={slideRunKey}
-              immediate
-              expanded
-            />
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              <span className="font-black text-[#4E2647]">
+                {(dominantTod?.taps ?? summary.peakHourTrips).toLocaleString(
+                  'en-CA',
+                )}
+              </span>{' '}
+              {rushDescriptor} taps
+              {summary.overnightTaps > 0 && dominantTod?.id !== 'late'
+                ? `—plus ${summary.overnightTaps.toLocaleString('en-CA')} late-night Blue Night ${summary.overnightTaps === 1 ? 'ride' : 'rides'}.`
+                : ' across TTC service hours (ET).'}
+            </p>
           </div>
         );
+      }
 
-      case 'months':
+      case 'earliest-latest': {
+        const earlyParts = summary.earliestTap
+          ? parseClockTimeParts(summary.earliestTap.timeLabel)
+          : null;
+        const lateParts = summary.latestTap
+          ? parseClockTimeParts(summary.latestTap.timeLabel)
+          : null;
+
+        return (
+          <div
+            key={`earliest-latest-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              Your earliest and latest taps {periodCopy.ofClause} were:
+            </p>
+
+            <div className="wrapped-beat-2 space-y-6">
+              {summary.earliestTap && earlyParts ? (
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums">
+                      {earlyParts.clock}
+                    </span>
+                    {earlyParts.meridiem ? (
+                      <span className="font-display text-2xl font-extrabold tracking-tight text-[#141415]">
+                        {earlyParts.meridiem}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="font-wrapped-sans mt-1.5 text-sm font-medium text-[#141415]/70">
+                    {summary.earliestTap.date} ·{' '}
+                    {toShortLocationLabel(summary.earliestTap.label)} · ET
+                  </div>
+                </div>
+              ) : null}
+
+              {summary.earliestTap && summary.latestTap ? (
+                <div className="border-t border-[#141415]/15" />
+              ) : null}
+
+              {summary.latestTap && lateParts ? (
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums">
+                      {lateParts.clock}
+                    </span>
+                    {lateParts.meridiem ? (
+                      <span className="font-display text-2xl font-extrabold tracking-tight text-[#141415]">
+                        {lateParts.meridiem}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="font-wrapped-sans mt-1.5 text-sm font-medium text-[#141415]/70">
+                    {summary.latestTap.date} ·{' '}
+                    {toShortLocationLabel(summary.latestTap.label)} · ET
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              Whether it’s before dawn or after last call, your PRESTO card
+              never clocked out.
+            </p>
+          </div>
+        );
+      }
+
+      case 'months': {
+        const isSingleYear = effectivePeriod.startsWith('year:');
+        const series = isSingleYear
+          ? buildTwelveMonthSeries(
+              Number(effectivePeriod.slice(5)),
+              summary.monthlyBreakdown,
+            )
+          : summary.monthlyBreakdown.map((b) => {
+              const [y, m] = b.key.split('-').map(Number);
+              const date = new Date(Date.UTC(y, m - 1, 1));
+              return {
+                key: b.key,
+                axisTick:
+                  summary.monthlyBreakdown.length <= 12
+                    ? UTC_SHORT_MONTH_FORMATTER.format(date)
+                        .charAt(0)
+                        .toUpperCase()
+                    : UTC_SHORT_MONTH_FORMATTER.format(date).slice(0, 3),
+                fullLabel: formatFullMonth(b.key, true),
+                taps: b.taps,
+                spentCents: b.spentCents,
+              };
+            });
+
+        const busiestKey = summary.busiestMonth?.key ?? null;
+        const maxMonthTaps = Math.max(1, ...series.map((s) => s.taps));
+        const busiestFullName = summary.busiestMonth
+          ? formatFullMonth(summary.busiestMonth.key, !isSingleYear)
+          : '—';
+        const leastFullName = summary.leastPopularMonth
+          ? formatFullMonth(summary.leastPopularMonth.key, !isSingleYear)
+          : null;
+
         return (
           <div
             id="wrapped-months-section"
-            className="mx-auto flex w-full max-w-3xl flex-col gap-4"
+            key={`months-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
           >
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Your busiest &amp; quietest months
-              </h2>
-            </div>
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              Some months were busier than others. Your biggest transit month
+              was…
+            </p>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="wrapped-beat-2">
               <div
                 id="wrapped-busiest-month"
-                className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-4 py-3 shadow-xs"
+                className="mb-6 flex items-baseline justify-between gap-2"
               >
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Most Popular Month
+                <span className="font-display text-4xl font-black tracking-tight text-[#4E2647] sm:text-5xl">
+                  {busiestFullName}
                 </span>
-                <span className="text-base font-bold text-foreground sm:text-lg">
-                  {summary.busiestMonth ? summary.busiestMonth.label : '—'}
-                </span>
-                {summary.busiestMonth ? (
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    <AnimatedNumber
-                      value={summary.busiestMonth.taps}
-                      immediate
-                      replayKey={slideRunKey}
-                    />{' '}
-                    {summary.busiestMonth.taps === 1 ? 'tap' : 'taps'} ·{' '}
-                    {formatCad(summary.busiestMonth.spentCents)}
-                  </span>
-                ) : null}
-              </div>
-
-              <div
-                id="wrapped-least-month"
-                className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-4 py-3 shadow-xs"
-              >
-                <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Least Popular Month
-                </span>
-                <span className="text-base font-bold text-foreground sm:text-lg">
-                  {summary.leastPopularMonth
-                    ? summary.leastPopularMonth.label
+                <span className="font-wrapped-mono shrink-0 text-sm font-bold text-[#141415]/75 tabular-nums">
+                  {summary.busiestMonth
+                    ? `${summary.busiestMonth.taps.toLocaleString('en-CA')} ${summary.busiestMonth.taps === 1 ? 'tap' : 'taps'}`
                     : '—'}
                 </span>
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {summary.leastPopularMonth ? (
-                    <>
-                      <AnimatedNumber
-                        value={summary.leastPopularMonth.taps}
-                        immediate
-                        replayKey={slideRunKey}
-                      />{' '}
-                      {summary.leastPopularMonth.taps === 1 ? 'tap' : 'taps'}{' '}
-                      · {formatCad(summary.leastPopularMonth.spentCents)}
-                    </>
-                  ) : (
-                    'Need 2+ active months'
-                  )}
-                </span>
               </div>
+
+              {series.length > 0 ? (
+                <>
+                  <div className="flex h-44 items-end gap-2 border-b border-[#141415]/20 pb-2">
+                    {series.map((bar) => {
+                      const ratio = bar.taps / maxMonthTaps;
+                      const heightPct =
+                        bar.taps === 0
+                          ? 4
+                          : Math.max(10, Math.round(ratio * 100));
+                      const isBusiest = bar.key === busiestKey;
+                      const opacity = Math.min(
+                        0.58,
+                        Math.max(0.18, +(0.15 + ratio * 0.42).toFixed(2)),
+                      );
+                      return (
+                        <div
+                          key={bar.key}
+                          className="flex-1 rounded-t transition-[height] duration-500"
+                          style={{
+                            height: `${heightPct}%`,
+                            backgroundColor: isBusiest
+                              ? '#4E2647'
+                              : `rgba(20, 20, 21, ${bar.taps === 0 ? 0.08 : opacity})`,
+                          }}
+                          title={`${bar.fullLabel}: ${bar.taps} ${bar.taps === 1 ? 'tap' : 'taps'}`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    className="font-wrapped-mono grid gap-2 pt-2.5 text-center text-[11px] font-bold text-[#141415]/60"
+                    style={{
+                      gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {series.map((bar, idx) => {
+                      const isBusiest = bar.key === busiestKey;
+                      const showLabel =
+                        series.length <= 12 ||
+                        isBusiest ||
+                        idx === 0 ||
+                        idx === series.length - 1 ||
+                        idx % Math.ceil(series.length / 6) === 0;
+                      return (
+                        <span
+                          key={bar.key}
+                          className={cn(isBusiest && 'text-[#4E2647]')}
+                        >
+                          {showLabel ? bar.axisTick : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
             </div>
 
-            <MonthlyActivityChart
-              months={summary.monthlyBreakdown}
-              busiestKey={summary.busiestMonth?.key ?? null}
-              leastKey={summary.leastPopularMonth?.key ?? null}
-              periodKey={`${periodKey}-slide`}
-              replayKey={slideRunKey}
-              immediate
-              expanded
-            />
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              Across{' '}
+              <span className="font-black text-[#4E2647]">
+                {summary.activeDays.toLocaleString('en-CA')} active{' '}
+                {summary.activeDays === 1 ? 'day' : 'days'}
+              </span>
+              , {busiestFullName} topped them all
+              {leastFullName && summary.leastPopularMonth
+                ? ` (and ${leastFullName} was quietest at ${summary.leastPopularMonth.taps.toLocaleString('en-CA')})`
+                : ''}
+              .
+            </p>
           </div>
         );
+      }
 
-      case 'persona':
+      case 'persona': {
+        const [line1, line2] = splitPersonaHeadline(summary.persona.title);
+        const longestWordLen = Math.max(
+          ...`${line1} ${line2}`.split(/\s+/).map((w) => w.length),
+        );
+        const headingSizeClass =
+          longestWordLen >= 10
+            ? 'text-[42px] sm:text-[46px]'
+            : 'text-[52px] sm:text-[56px]';
+
         return (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                  {currentSlide.eyebrow}
-                </span>
-                <Badge variant="outline" className="text-[11px]">
-                  Persona
-                </Badge>
-              </div>
+          <div
+            key={`persona-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              After {summary.activeDays.toLocaleString('en-CA')}{' '}
+              {summary.activeDays === 1 ? 'day' : 'days'} on the move
+              {summary.longestStreak && summary.longestStreak.days > 1
+                ? ` and a ${summary.longestStreak.days}-day streak`
+                : ''}
+              , your {periodCopy.adjLabel} commuter persona is…
+            </p>
+
+            <div className="wrapped-beat-2">
               <div
-                id="wrapped-persona-title"
-                className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl"
+                className="mb-7 inline-grid grid-cols-2 gap-2.5"
+                aria-hidden="true"
               >
-                {summary.persona.title}
+                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
+                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
+                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
+                <span className="h-3.5 w-3.5 rounded-full bg-[#141415]/15" />
+                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
+                <span className="h-3.5 w-3.5 rounded-full bg-[#141415]/15" />
               </div>
-              <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                {summary.persona.summary}
-              </p>
+
+              <h1
+                id="wrapped-persona-title"
+                className={cn(
+                  'font-display leading-[0.94] font-black tracking-tight text-[#141415] uppercase',
+                  headingSizeClass,
+                )}
+              >
+                {line1}
+                <br />
+                <span className="text-[#7A232B]">{line2}</span>
+              </h1>
             </div>
 
-            <WeeklyPatternChart
-              days={summary.weekdayBreakdown}
-              busiestDayIndex={summary.busiestWeekday?.dayIndex ?? null}
-              periodKey={`${periodKey}-slide`}
-              replayKey={slideRunKey}
-              immediate
-              expanded
-            />
-
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3 py-2.5 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Longest Streak
-                </span>
-                <span className="font-mono text-sm font-bold text-foreground tabular-nums">
-                  {summary.longestStreak
-                    ? `${summary.longestStreak.days} ${
-                        summary.longestStreak.days === 1 ? 'day' : 'days'
-                      }`
-                    : '—'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3 py-2.5 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Busiest Day
-                </span>
-                <span className="text-sm font-bold break-words text-foreground">
-                  {summary.busiestDay ? summary.busiestDay.date : '—'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3 py-2.5 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Earliest Tap
-                </span>
-                <span className="font-mono text-sm font-bold text-foreground tabular-nums">
-                  {summary.earliestTap ? summary.earliestTap.timeLabel : '—'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3 py-2.5 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Latest Tap
-                </span>
-                <span className="font-mono text-sm font-bold text-foreground tabular-nums">
-                  {summary.latestTap ? summary.latestTap.timeLabel : '—'}
-                </span>
-              </div>
-            </div>
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              {summary.earliestTap && summary.latestTap ? (
+                <>
+                  From your earliest{' '}
+                  <span className="font-wrapped-mono font-bold text-[#7A232B]">
+                    {summary.earliestTap.timeLabel}
+                  </span>{' '}
+                  tap at {toShortLocationLabel(summary.earliestTap.label)} to
+                  your latest{' '}
+                  <span className="font-wrapped-mono font-bold text-[#141415]">
+                    {summary.latestTap.timeLabel}
+                  </span>{' '}
+                  tap at {toShortLocationLabel(summary.latestTap.label)}.
+                </>
+              ) : (
+                summary.persona.summary
+              )}
+            </p>
           </div>
         );
+      }
 
       case 'finale': {
-        const topMode = [...visibleModes]
-          .filter((m) => m.taps > 0)
-          .sort((a, b) => b.taps - a.taps)[0];
+        const topMode = rankedModes[0];
+        const topStation = summary.topSubwayStations[0];
+        const topHighlight = topStation
+          ? { label: 'Top Station', value: toStationProseName(topStation.label) }
+          : summary.topTrips[0]
+            ? { label: 'Top Stop', value: toShortLocationLabel(summary.topTrips[0].label) }
+            : null;
+
         return (
-          <div className="mx-auto flex w-full max-w-3xl flex-col justify-center gap-5 py-2">
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                {currentSlide.eyebrow}
-              </span>
-              <h2 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-                {summary.periodLabel}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                {summary.persona.title}
-                {summary.dateRangeLabel ? ` · ${summary.dateRangeLabel}` : ''}
-              </p>
-            </div>
+          <div
+            key={`finale-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              What a ride across the GTHA. Here’s your {periodCopy.wrappedTitle}
+              …
+            </p>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3.5 py-3 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+            <div className="wrapped-beat-2 grid grid-cols-2 gap-x-6 gap-y-7">
+              <div>
+                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                  {summary.totalTaps.toLocaleString('en-CA')}
+                </div>
+                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
                   Total Taps
-                </span>
-                <AnimatedNumber
-                  value={summary.totalTaps}
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-xl font-bold text-foreground sm:text-2xl"
-                />
+                </div>
               </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3.5 py-3 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Total Spent
-                </span>
-                <AnimatedNumber
-                  value={summary.totalSpentCents}
-                  format="currency-cents"
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-xl font-bold text-foreground sm:text-2xl"
-                />
+
+              <div>
+                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                  {formatWholeOrCompactCad(summary.totalSpentCents)}
+                </div>
+                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
+                  Fares Paid
+                </div>
               </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3.5 py-3 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+
+              <div>
+                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                  {summary.freeTransferCount.toLocaleString('en-CA')}
+                </div>
+                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
                   Free Transfers
-                </span>
-                <AnimatedNumber
-                  value={summary.freeTransferPct}
-                  format="percent"
-                  immediate
-                  replayKey={slideRunKey}
-                  className="text-xl font-bold text-foreground sm:text-2xl"
-                />
+                </div>
               </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3.5 py-3 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Avg Tap Time
-                </span>
-                <span className="font-mono text-xl font-bold text-foreground tabular-nums sm:text-2xl">
-                  {summary.avgTimeOfDayLabel ?? '—'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3.5 py-3 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Top Mode
-                </span>
-                <span className="text-sm font-bold text-foreground sm:text-base">
-                  {topMode ? `${topMode.label} (${topMode.sharePct}%)` : '—'}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5 rounded-xl border border-border bg-card/85 px-3.5 py-3 shadow-xs">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Busiest Month
-                </span>
-                <span className="text-sm font-bold text-foreground sm:text-base">
-                  {summary.busiestMonth ? summary.busiestMonth.label : '—'}
-                </span>
+
+              <div>
+                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                  {formatWholeOrCompactCad(
+                    summary.estimatedTransferSavingsCents,
+                  )}
+                </div>
+                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
+                  Transfer Savings
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1" data-no-slide-nav>
-              <Button
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              {topHighlight ? (
+                <>
+                  {topHighlight.label}:{' '}
+                  <span className="font-black text-[#7A232B]">
+                    {topHighlight.value}
+                  </span>{' '}
+                  ·{' '}
+                </>
+              ) : null}
+              {topMode ? <>Top Mode: {topMode.label} · </> : null}
+              Persona: {summary.persona.title}.
+            </p>
+
+            <div
+              className="wrapped-beat-3 flex flex-wrap items-center gap-2 pt-1"
+              data-no-slide-nav
+            >
+              <button
                 id="wrapped-replay-slide-btn"
                 type="button"
-                size="sm"
                 data-cuelume-tap
                 onClick={onReplay}
+                className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#7A232B] px-3.5 text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90"
               >
                 <RotateCcw className="size-3.5" />
-                Replay Slideshow
-              </Button>
-              <Button
+                Replay
+              </button>
+              <button
                 id="wrapped-all-stats-slide-btn"
                 type="button"
-                variant="outline"
-                size="sm"
                 data-cuelume-tap
                 onClick={onSwitchToAllPage}
+                className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#141415]/20 bg-[#F6F5F0]/90 px-3.5 text-xs font-bold text-[#141415] transition-colors hover:bg-[#ECEAE2]"
               >
                 <LayoutList className="size-3.5" />
-                View All Stats on One Page
-              </Button>
+                All Stats
+              </button>
               {onExit ? (
-                <Button
+                <button
                   id="wrapped-finale-exit-btn"
                   type="button"
-                  variant="ghost"
-                  size="sm"
                   data-cuelume-close
                   onClick={onExit}
+                  className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#141415]/75 transition-colors hover:bg-[#141415]/8 hover:text-[#141415]"
                 >
                   <ArrowLeft className="size-3.5" />
-                  Back to History
-                </Button>
+                  History
+                </button>
               ) : null}
             </div>
           </div>
@@ -986,30 +1770,31 @@ export function WrappedSlideshow({
 
   return (
     <div
-      id="wrapped-slide-stage"
-      onClick={handleStageClick}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-      className="flex min-h-dvh w-full flex-col bg-[radial-gradient(circle_at_50%_0%,#ffffff_0%,#f6f5f1_62%)] text-foreground"
+      className="flex min-h-dvh w-full flex-col items-center justify-center bg-[#F6F5F0] sm:bg-[#E7E4DC] sm:px-4 sm:py-5"
       aria-label="PRESTO Wrapped slideshow"
     >
-      <header
-        className="flex w-full flex-col gap-2 px-4 pt-3 sm:px-8 sm:pt-4"
+      {/* Desktop above-card utility bar: keeps the White Tile card completely chrome-free */}
+      <div
+        className="mb-3 hidden w-[390px] items-center justify-between gap-2 sm:flex"
         data-no-slide-nav
       >
-        <StoryProgressBar
-          slides={slides}
-          currentIndex={safeIndex}
-          durationMs={durationSec * 1000}
-          isPaused={isPaused}
-          runKey={replayKey + slideRunKey}
-          onAdvance={() => goNext(true)}
-          onSelectSlide={jumpToSlide}
-        />
+        <div className="flex min-w-0 items-center gap-1.5">
+          {onExit ? (
+            <button
+              id="wrapped-exit-btn"
+              type="button"
+              data-cuelume-close
+              aria-label="Back to Trip History"
+              onClick={onExit}
+              className="font-display inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[#141415]/12 bg-[#F6F5F0] px-2.5 text-[11px] font-bold text-[#141415]/80 shadow-2xs transition-colors hover:bg-white hover:text-[#141415]"
+            >
+              <ArrowLeft className="size-3" />
+              History
+            </button>
+          ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div
-            className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             role="group"
             aria-label="Wrapped time period"
           >
@@ -1024,190 +1809,368 @@ export function WrappedSlideshow({
                   aria-pressed={active}
                   onClick={() => onSelectPeriod(opt.id)}
                   className={cn(
-                    'relative shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors',
+                    'font-display shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors',
                     active
-                      ? 'border-primary text-primary-foreground'
-                      : 'border-border bg-card/85 text-muted-foreground hover:text-foreground',
+                      ? 'border-[#141415] bg-[#141415] text-white'
+                      : 'border-[#141415]/12 bg-[#F6F5F0]/85 text-[#141415]/70 hover:bg-white hover:text-[#141415]',
                   )}
                 >
-                  {active ? (
-                    <motion.span
-                      layoutId="wrapped-period-active"
-                      className="absolute inset-0 rounded-full bg-primary"
-                      transition={{
-                        type: 'spring',
-                        stiffness: 450,
-                        damping: 35,
-                      }}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <span className="relative z-10">{opt.label}</span>
+                  {opt.label}
                 </button>
               );
             })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div
-              className="inline-flex items-center rounded-md border border-border bg-card/85 p-0.5 shadow-xs"
-              title="Seconds per slide"
-            >
-              <button
-                id="wrapped-duration-dec"
-                type="button"
-                data-cuelume-select
-                aria-label="Decrease seconds per slide"
-                disabled={durationSec <= MIN_SLIDE_DURATION_SEC}
-                onClick={() =>
-                  onDurationSecChange(clampSlideDurationSec(durationSec - 1))
-                }
-                className="inline-flex size-6 items-center justify-center rounded-sm text-foreground transition-colors hover:bg-secondary disabled:pointer-events-none disabled:opacity-40"
-              >
-                <Minus className="size-3" />
-              </button>
-              <span
-                id="wrapped-duration-value"
-                className="min-w-[2.1rem] text-center font-mono text-xs font-semibold text-foreground tabular-nums"
-              >
-                {durationSec}s
-              </span>
-              <button
-                id="wrapped-duration-inc"
-                type="button"
-                data-cuelume-select
-                aria-label="Increase seconds per slide"
-                disabled={durationSec >= MAX_SLIDE_DURATION_SEC}
-                onClick={() =>
-                  onDurationSecChange(clampSlideDurationSec(durationSec + 1))
-                }
-                className="inline-flex size-6 items-center justify-center rounded-sm text-foreground transition-colors hover:bg-secondary disabled:pointer-events-none disabled:opacity-40"
-              >
-                <Plus className="size-3" />
-              </button>
-            </div>
-
-            <Button
-              id="wrapped-play-pause-btn"
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-pressed={isPaused}
-              aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
-              onClick={togglePaused}
-              className="h-7 bg-card/85 px-2 text-xs"
-            >
-              {isPaused ? (
-                <>
-                  <Play className="size-3" />
-                  <span className="hidden xs:inline sm:inline">Play</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="size-3" />
-                  <span className="hidden xs:inline sm:inline">Pause</span>
-                </>
-              )}
-            </Button>
-
-            <div className="flex items-center gap-1.5 rounded-md border border-border bg-card/85 px-2 py-1 shadow-xs">
-              {soundEnabled ? (
-                <Volume2 className="size-3.5 text-primary" aria-hidden="true" />
-              ) : (
-                <VolumeX
-                  className="size-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-              )}
-              <Switch
-                id="wrapped-sound-toggle"
-                size="sm"
-                checked={soundEnabled}
-                aria-label="Toggle interaction sounds"
-                onCheckedChange={onToggleSound}
-              />
-            </div>
-
-            <Button
-              id="wrapped-replay-btn"
-              type="button"
-              variant="outline"
-              size="sm"
-              data-cuelume-tap
-              aria-label="Replay slideshow"
-              onClick={onReplay}
-              className="h-7 bg-card/85 px-2 text-xs"
-            >
-              <RotateCcw className="size-3" />
-              <span className="hidden sm:inline">Replay</span>
-            </Button>
-
-            <Button
-              id="wrapped-mode-all"
-              type="button"
-              variant="outline"
-              size="sm"
-              data-cuelume-select
-              onClick={onSwitchToAllPage}
-              className="h-7 bg-card/85 px-2 text-xs"
-            >
-              <LayoutList className="size-3" />
-              <span className="hidden sm:inline">All Stats</span>
-            </Button>
           </div>
         </div>
 
-        {soundEnabled ? (
-          <div
-            className="hidden flex-wrap items-center justify-end gap-1 sm:flex"
-            role="group"
-            aria-label="Sound theme"
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            id="wrapped-play-pause-btn"
+            type="button"
+            aria-pressed={isPaused}
+            aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
+            onClick={togglePaused}
+            className="inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/12 bg-[#F6F5F0] text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
           >
-            <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">
-              Sound:
-            </span>
-            {SOUND_THEMES.map((themeOpt) => {
-              const active = soundTheme === themeOpt.id;
-              return (
-                <button
-                  key={themeOpt.id}
-                  id={`wrapped-sound-theme-${themeOpt.id}`}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onSelectSoundTheme(themeOpt.id)}
-                  className={cn(
-                    'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
-                    active
-                      ? 'border-primary/40 bg-accent text-accent-foreground'
-                      : 'border-border bg-card/85 text-muted-foreground hover:text-foreground',
+            {isPaused ? (
+              <Play className="size-3" />
+            ) : (
+              <Pause className="size-3" />
+            )}
+          </button>
+
+          <button
+            id="wrapped-replay-btn"
+            type="button"
+            data-cuelume-tap
+            aria-label="Replay slideshow"
+            onClick={onReplay}
+            className="inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/12 bg-[#F6F5F0] text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
+          >
+            <RotateCcw className="size-3" />
+          </button>
+
+          <button
+            id="wrapped-mode-all"
+            type="button"
+            data-cuelume-select
+            aria-label="View All Stats"
+            onClick={onSwitchToAllPage}
+            className="font-display inline-flex h-7 items-center gap-1 rounded-full border border-[#141415]/12 bg-[#F6F5F0] px-2.5 text-[11px] font-bold text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
+          >
+            <LayoutList className="size-3" />
+            All
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={controlsOpen}
+            aria-label="Slideshow settings"
+            onClick={() => setControlsOpen((v) => !v)}
+            className="inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/12 bg-[#F6F5F0] text-[#141415]/80 transition-colors hover:bg-white hover:text-[#141415]"
+          >
+            <MoreHorizontal className="size-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* 390x844 White Tile Story Canvas */}
+      <div
+        id="wrapped-slide-stage"
+        onClick={handleStageClick}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="font-wrapped-sans relative flex min-h-dvh w-full cursor-pointer flex-col overflow-hidden bg-[#F6F5F0] text-[#141415] select-none sm:h-[844px] sm:min-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(20,20,21,0.18)] sm:ring-1 sm:ring-[#141415]/10"
+      >
+        {/* z-0: Colored TTC Ceramic Tiles (bands on flair + scattered tiles aligned to 6x36 grid) */}
+        <div
+          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+          aria-hidden="true"
+        >
+          {currentSlide?.isFlair ? (
+            <>
+              <div
+                className="absolute inset-x-0 top-[288px] h-[36px]"
+                style={{ backgroundColor: activeAccent }}
+              />
+              <div
+                className="absolute inset-x-0 top-[360px] h-[180px]"
+                style={{ backgroundColor: activeAccent }}
+              />
+              <div
+                className="absolute inset-x-0 top-[576px] h-[36px]"
+                style={{ backgroundColor: activeAccent }}
+              />
+            </>
+          ) : null}
+
+          {scatteredTiles.map((tile, idx) => (
+            <div
+              key={`${currentSlide?.id ?? 'slide'}-${idx}`}
+              className="absolute h-[36px]"
+              style={{
+                left: `calc(${tile.col} * 100% / 6)`,
+                width: 'calc(100% / 6)',
+                top: `${tile.row * 36}px`,
+                backgroundColor:
+                  tile.tone === 'secondary' ? activeSecondary : activeAccent,
+                opacity: tile.opacity,
+              }}
+            />
+          ))}
+        </div>
+
+        {/* z-10: TTC Ceramic Tile Mortar Grid Overlay */}
+        <div
+          className="ttc-mortar pointer-events-none absolute inset-0 z-10"
+          aria-hidden="true"
+        />
+
+        {/* z-20: Minimal Slim Top Story Progress Bar ONLY */}
+        <header className="relative z-20 shrink-0 px-4 pt-3.5 pb-1" data-no-slide-nav>
+          <StoryProgressBar
+            slides={slides}
+            currentIndex={safeIndex}
+            durationMs={
+              currentSlide
+                ? getSlideDurationMs(currentSlide, durationSec)
+                : durationSec * 1000
+            }
+            activeColor={activeAccent}
+            isPaused={isPaused || controlsOpen}
+            runKey={replayKey + slideRunKey}
+            onAdvance={() => goNext(true)}
+            onSelectSlide={jumpToSlide}
+          />
+        </header>
+
+        {/* Mobile-only discreet options trigger tucked neatly below the bar */}
+        <button
+          type="button"
+          data-no-slide-nav
+          aria-expanded={controlsOpen}
+          aria-label="Open slideshow controls"
+          onClick={() => setControlsOpen((v) => !v)}
+          className="absolute top-7 right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:hidden"
+        >
+          <MoreHorizontal className="size-3.5" />
+        </button>
+
+        {/* Discreet Controls Popover when opened via gear/more button */}
+        {controlsOpen ? (
+          <div
+            data-no-slide-nav
+            className="absolute top-12 right-3 left-3 z-40 rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-display text-sm font-extrabold">
+                Slideshow Controls
+              </span>
+              <button
+                type="button"
+                aria-label="Close controls"
+                onClick={() => setControlsOpen(false)}
+                className="inline-flex size-6 items-center justify-center rounded-full text-[#141415]/70 hover:bg-[#141415]/10"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="font-wrapped-mono mb-1.5 text-[10px] font-semibold tracking-wider text-[#141415]/55 uppercase">
+                  Period
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {availablePeriods.map((opt) => {
+                    const active = effectivePeriod === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          onSelectPeriod(opt.id);
+                          setControlsOpen(false);
+                        }}
+                        className={cn(
+                          'font-display rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors',
+                          active
+                            ? 'border-[#141415] bg-[#141415] text-white'
+                            : 'border-[#141415]/15 bg-white/75 text-[#141415]/75 hover:text-[#141415]',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display font-bold">Slide Duration</span>
+                <div className="inline-flex items-center rounded-lg border border-[#141415]/15 bg-white/80 p-0.5">
+                  <button
+                    id="wrapped-duration-dec"
+                    type="button"
+                    data-cuelume-select
+                    aria-label="Decrease seconds per slide"
+                    disabled={durationSec <= MIN_SLIDE_DURATION_SEC}
+                    onClick={() =>
+                      onDurationSecChange(clampSlideDurationSec(durationSec - 1))
+                    }
+                    className="inline-flex size-6 items-center justify-center rounded text-[#141415] hover:bg-[#141415]/10 disabled:opacity-40"
+                  >
+                    <Minus className="size-3" />
+                  </button>
+                  <span
+                    id="wrapped-duration-value"
+                    className="font-wrapped-mono min-w-[2.2rem] text-center font-bold tabular-nums"
+                  >
+                    {durationSec}s
+                  </span>
+                  <button
+                    id="wrapped-duration-inc"
+                    type="button"
+                    data-cuelume-select
+                    aria-label="Increase seconds per slide"
+                    disabled={durationSec >= MAX_SLIDE_DURATION_SEC}
+                    onClick={() =>
+                      onDurationSecChange(clampSlideDurationSec(durationSec + 1))
+                    }
+                    className="inline-flex size-6 items-center justify-center rounded text-[#141415] hover:bg-[#141415]/10 disabled:opacity-40"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {soundEnabled ? (
+                    <Volume2 className="size-3.5 text-[#155748]" />
+                  ) : (
+                    <VolumeX className="size-3.5 text-[#141415]/50" />
                   )}
+                  <label
+                    htmlFor="wrapped-sound-toggle"
+                    className="font-display cursor-pointer font-bold"
+                  >
+                    Sound Cues
+                  </label>
+                </div>
+                <Switch
+                  id="wrapped-sound-toggle"
+                  size="sm"
+                  checked={soundEnabled}
+                  aria-label="Toggle interaction sounds"
+                  onCheckedChange={onToggleSound}
+                />
+              </div>
+
+              {soundEnabled ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {SOUND_THEMES.map((themeOpt) => {
+                    const active = soundTheme === themeOpt.id;
+                    return (
+                      <button
+                        key={themeOpt.id}
+                        id={`wrapped-sound-theme-${themeOpt.id}`}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onSelectSoundTheme(themeOpt.id)}
+                        className={cn(
+                          'font-display rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                          active
+                            ? 'border-[#155748] bg-[#155748] text-white'
+                            : 'border-[#141415]/15 bg-white/75 text-[#141415]/75',
+                        )}
+                      >
+                        {themeOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#141415]/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    togglePaused();
+                    setControlsOpen(false);
+                  }}
+                  className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
                 >
-                  {themeOpt.label}
+                  {isPaused ? (
+                    <>
+                      <Play className="size-3" />
+                      Resume
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="size-3" />
+                      Pause
+                    </>
+                  )}
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setControlsOpen(false);
+                    onReplay();
+                  }}
+                  className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
+                >
+                  <RotateCcw className="size-3" />
+                  Replay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setControlsOpen(false);
+                    onSwitchToAllPage();
+                  }}
+                  className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
+                >
+                  <LayoutList className="size-3" />
+                  All Stats
+                </button>
+                {onExit ? (
+                  <button
+                    type="button"
+                    onClick={onExit}
+                    className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
+                  >
+                    <ArrowLeft className="size-3" />
+                    History
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
         ) : null}
-      </header>
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 cursor-pointer flex-col justify-center px-5 pt-4 pb-10 select-none sm:px-10 sm:pt-6 sm:pb-12">
-        <AnimatePresence mode="wait" custom={direction} initial={false}>
-          <motion.div
-            key={`${currentSlide?.id ?? 'empty'}-${slideRunKey}`}
-            custom={direction}
-            variants={prefersReducedMotion ? undefined : slideMotionVariants}
-            initial={prefersReducedMotion ? false : 'enter'}
-            animate="center"
-            exit={prefersReducedMotion ? undefined : 'exit'}
-            transition={{
-              duration: prefersReducedMotion ? 0 : 0.28,
-              ease: [0.16, 1, 0.3, 1],
-            }}
-          >
-            {renderSlideContent()}
-          </motion.div>
-        </AnimatePresence>
-      </main>
+        {/* z-20: Main White Tile Slide Content */}
+        <main className="relative z-20 flex flex-1 flex-col">
+          <AnimatePresence mode="wait" custom={direction} initial={false}>
+            <motion.div
+              key={`${currentSlide?.id ?? 'empty'}-${slideRunKey}`}
+              custom={direction}
+              variants={prefersReducedMotion ? undefined : slideMotionVariants}
+              initial={prefersReducedMotion ? false : 'enter'}
+              animate="center"
+              exit={prefersReducedMotion ? undefined : 'exit'}
+              transition={{
+                duration: prefersReducedMotion ? 0 : 0.24,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              className="flex flex-1 flex-col"
+            >
+              {renderSlideBody()}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
     </div>
   );
 }

@@ -1,27 +1,110 @@
 import type { WrappedSummary } from '@/wrappedStats.ts';
 
 export const DEFAULT_SLIDE_DURATION_SEC = 6;
+export const FLAIR_SLIDE_MAX_DURATION_MS = 2600;
 export const MIN_SLIDE_DURATION_SEC = 2;
 export const MAX_SLIDE_DURATION_SEC = 30;
 export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds';
 
+export type WrappedSectionId =
+  | 'fares'
+  | 'modes'
+  | 'stations'
+  | 'rhythm'
+  | 'persona';
+
+export interface WrappedSectionTheme {
+  id: WrappedSectionId;
+  accentColor: string;
+  secondaryColor: string;
+  flairTitle: string;
+}
+
+export const WRAPPED_SECTION_THEMES: Record<
+  WrappedSectionId,
+  WrappedSectionTheme
+> = {
+  fares: {
+    id: 'fares',
+    accentColor: '#155748',
+    secondaryColor: '#B5D36A',
+    flairTitle: 'FARES & TAPS',
+  },
+  modes: {
+    id: 'modes',
+    accentColor: '#1B3B6F',
+    secondaryColor: '#F2C94C',
+    flairTitle: 'TRANSIT MODES',
+  },
+  stations: {
+    id: 'stations',
+    accentColor: '#B8522E',
+    secondaryColor: '#F2C94C',
+    flairTitle: 'STATIONS & ROUTES',
+  },
+  rhythm: {
+    id: 'rhythm',
+    accentColor: '#4E2647',
+    secondaryColor: '#B5D36A',
+    flairTitle: 'RIDING RHYTHM',
+  },
+  persona: {
+    id: 'persona',
+    accentColor: '#7A232B',
+    secondaryColor: '#B5D36A',
+    flairTitle: 'YOUR PERSONA',
+  },
+};
+
 export type WrappedSlideId =
+  | 'flair-fares'
   | 'taps'
   | 'spend'
   | 'transfers'
+  | 'flair-modes'
+  | 'top-mode'
   | 'modes'
+  | 'flair-stations'
   | 'subway'
   | 'bus'
   | 'streetcar'
+  | 'flair-rhythm'
   | 'time-of-day'
+  | 'earliest-latest'
   | 'months'
+  | 'flair-persona'
   | 'persona'
   | 'finale';
 
 export interface WrappedSlideMeta {
   id: WrappedSlideId;
+  section: WrappedSectionId;
+  accentColor: string;
+  secondaryColor: string;
+  isFlair: boolean;
+  flairTitle?: string;
   eyebrow: string;
   title: string;
+}
+
+function makeSlideMeta(
+  id: WrappedSlideId,
+  section: WrappedSectionId,
+  eyebrow: string,
+  title: string,
+  isFlair = false,
+): WrappedSlideMeta {
+  const theme = WRAPPED_SECTION_THEMES[section];
+  return {
+    id,
+    section,
+    accentColor: theme.accentColor,
+    secondaryColor: theme.secondaryColor,
+    isFlair,
+    flairTitle: isFlair ? theme.flairTitle : undefined,
+    eyebrow,
+    title,
+  };
 }
 
 export function clampSlideDurationSec(value: number): number {
@@ -31,6 +114,14 @@ export function clampSlideDurationSec(value: number): number {
     MAX_SLIDE_DURATION_SEC,
     Math.max(MIN_SLIDE_DURATION_SEC, rounded),
   );
+}
+
+export function getSlideDurationMs(
+  slide: WrappedSlideMeta,
+  baseDurationSec: number,
+): number {
+  const baseMs = clampSlideDurationSec(baseDurationSec) * 1000;
+  return slide.isFlair ? Math.min(baseMs, FLAIR_SLIDE_MAX_DURATION_MS) : baseMs;
 }
 
 export function loadSlideDurationSec(): number {
@@ -60,76 +151,139 @@ export function saveSlideDurationSec(seconds: number): number {
 
 export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] {
   const slides: WrappedSlideMeta[] = [
-    {
-      id: 'taps',
-      eyebrow: 'Your Year in Motion',
-      title: 'Total Taps',
-    },
-    {
-      id: 'spend',
-      eyebrow: 'Fare Total',
-      title: 'Money Spent',
-    },
-    {
-      id: 'transfers',
-      eyebrow: 'Two-Hour Transfer Window',
-      title: 'Free Transfers',
-    },
-    {
-      id: 'modes',
-      eyebrow: 'How You Got Around',
-      title: 'Transit Mode Breakdown',
-    },
+    makeSlideMeta(
+      'flair-fares',
+      'fares',
+      'Now Arriving At',
+      'Fares & Taps',
+      true,
+    ),
+    makeSlideMeta('taps', 'fares', 'Your Year in Motion', 'Total Taps'),
+    makeSlideMeta('spend', 'fares', 'Fare Total', 'Money Spent'),
+    makeSlideMeta(
+      'transfers',
+      'fares',
+      'Two-Hour Transfer Window',
+      'Free Transfers',
+    ),
   ];
 
-  if (summary.topSubwayStations.length > 0) {
-    slides.push({
-      id: 'subway',
-      eyebrow: 'Underground Favorites',
-      title: 'Subway Stations & Top Line',
-    });
+  const hasModes = summary.modeBreakdown.some((m) => m.taps > 0);
+  slides.push(
+    makeSlideMeta(
+      'flair-modes',
+      'modes',
+      'Now Arriving At',
+      'Transit Modes',
+      true,
+    ),
+  );
+  if (hasModes) {
+    slides.push(
+      makeSlideMeta('top-mode', 'modes', 'Favourite Mode', 'Top Mode'),
+    );
   }
+  slides.push(
+    makeSlideMeta(
+      'modes',
+      'modes',
+      'How You Got Around',
+      'Transit Mode Breakdown',
+    ),
+  );
 
-  if (summary.topBusRoutes.length > 0 || summary.topBusStops.length > 0) {
-    slides.push({
-      id: 'bus',
-      eyebrow: 'Surface Transit',
-      title: 'Top Bus Routes & Stops',
-    });
-  }
-
-  if (
+  const hasSubway = summary.topSubwayStations.length > 0;
+  const hasBus =
+    summary.topBusRoutes.length > 0 || summary.topBusStops.length > 0;
+  const hasStreetcar =
     summary.topStreetcarRoutes.length > 0 ||
-    summary.topStreetcarStops.length > 0
-  ) {
-    slides.push({
-      id: 'streetcar',
-      eyebrow: 'Streetcar Network',
-      title: 'Top Streetcar Routes & Stops',
-    });
+    summary.topStreetcarStops.length > 0;
+
+  if (hasSubway || hasBus || hasStreetcar) {
+    slides.push(
+      makeSlideMeta(
+        'flair-stations',
+        'stations',
+        'Now Arriving At',
+        'Stations & Routes',
+        true,
+      ),
+    );
+    if (hasSubway) {
+      slides.push(
+        makeSlideMeta(
+          'subway',
+          'stations',
+          'Underground Favorites',
+          'Top Subway Stations',
+        ),
+      );
+    }
+    if (hasBus) {
+      slides.push(
+        makeSlideMeta(
+          'bus',
+          'stations',
+          'Surface Transit',
+          'Top Bus Routes',
+        ),
+      );
+    }
+    if (hasStreetcar) {
+      slides.push(
+        makeSlideMeta(
+          'streetcar',
+          'stations',
+          'Downtown Rails',
+          'Top Streetcar Routes',
+        ),
+      );
+    }
   }
 
   slides.push(
-    {
-      id: 'time-of-day',
-      eyebrow: 'Daily Rhythm',
-      title: 'Hourly Riding Pattern',
-    },
-    {
-      id: 'months',
-      eyebrow: 'Across the Calendar',
-      title: 'Busiest & Quietest Month',
-    },
-    {
-      id: 'persona',
-      eyebrow: 'Transit Style & Streaks',
-      title: 'Your Commuter Profile',
-    },
-    {
-      id: 'finale',
-      eyebrow: 'PRESTO Wrapped Summary',
-      title: 'Your Year at a Glance',
-    },
+    makeSlideMeta(
+      'flair-rhythm',
+      'rhythm',
+      'Now Arriving At',
+      'Riding Rhythm',
+      true,
+    ),
+    makeSlideMeta(
+      'time-of-day',
+      'rhythm',
+      'Daily Rhythm',
+      'Riding Hours',
+    ),
+  );
+
+  if (summary.earliestTap !== null || summary.latestTap !== null) {
+    slides.push(
+      makeSlideMeta(
+        'earliest-latest',
+        'rhythm',
+        'First & Last Taps',
+        'Earliest & Latest Tap',
+      ),
+    );
+  }
+
+  slides.push(
+    makeSlideMeta('months', 'rhythm', 'Across the Calendar', 'Monthly Activity'),
+    makeSlideMeta(
+      'flair-persona',
+      'persona',
+      'Now Arriving At',
+      'Your Persona',
+      true,
+    ),
+    makeSlideMeta(
+      'persona',
+      'persona',
+      'Transit Style & Streaks',
+      'Commuter Persona',
+    ),
+    makeSlideMeta('finale', 'persona', 'PRESTO Wrapped Summary', 'Year Summary'),
   );
 
   return slides;

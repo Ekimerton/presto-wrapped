@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { playCountCue } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
 
-export type AnimatedNumberFormat = 'integer' | 'currency-cents' | 'percent';
+export type AnimatedNumberFormat =
+  | 'integer'
+  | 'currency-cents'
+  | 'currency-dollars'
+  | 'percent'
+  | 'percent-1dp';
 
 interface AnimatedNumberProps {
   value: number;
@@ -12,6 +17,7 @@ interface AnimatedNumberProps {
   delay?: number;
   sound?: boolean;
   immediate?: boolean;
+  mono?: boolean;
   replayKey?: number;
   className?: string;
   id?: string;
@@ -24,6 +30,15 @@ function formatAnimatedValue(
   const safe = Number.isFinite(raw) ? raw : 0;
   if (format === 'currency-cents') {
     return `$${(Math.round(safe) / 100).toFixed(2)}`;
+  }
+  if (format === 'currency-dollars') {
+    return `$${Math.round(safe).toLocaleString('en-CA')}`;
+  }
+  if (format === 'percent-1dp') {
+    const roundedTenth = Math.round(safe * 10) / 10;
+    return roundedTenth % 1 === 0
+      ? `${roundedTenth.toFixed(0)}%`
+      : `${roundedTenth.toFixed(1)}%`;
   }
   if (format === 'percent') {
     return `${Math.round(safe)}%`;
@@ -38,6 +53,7 @@ export function AnimatedNumber({
   delay = 0,
   sound = false,
   immediate = false,
+  mono = true,
   replayKey = 0,
   className,
   id,
@@ -129,7 +145,7 @@ export function AnimatedNumber({
     <span
       ref={ref}
       id={id}
-      className={cn('tabular-nums font-mono', className)}
+      className={cn('tabular-nums', mono && 'font-mono', className)}
     >
       {prefersReducedMotion ? formatAnimatedValue(safeValue, format) : initialText}
     </span>

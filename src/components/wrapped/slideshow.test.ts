@@ -4,8 +4,10 @@ import {
   buildWrappedSlides,
   clampSlideDurationSec,
   DEFAULT_SLIDE_DURATION_SEC,
+  FLAIR_SLIDE_MAX_DURATION_MS,
   getNextSlideIndex,
   getPrevSlideIndex,
+  getSlideDurationMs,
   loadSlideDurationSec,
   saveSlideDurationSec,
 } from './slideshow.ts';
@@ -27,8 +29,18 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
     freeTransferPct: 17,
     estimatedTransferSavingsCents: 660,
     uniqueStopsCount: 6,
-    persona: { title: 'City Hopper', summary: 'Steady transit rider.' },
-    modeBreakdown: [],
+    persona: { title: 'Subway Regular', summary: 'Steady transit rider.' },
+    modeBreakdown: [
+      { id: 'subway', label: 'Subway', taps: 7, spentCents: 1650, sharePct: 58 },
+      { id: 'bus', label: 'Bus', taps: 3, spentCents: 990, sharePct: 25 },
+      {
+        id: 'streetcar',
+        label: 'Streetcar',
+        taps: 2,
+        spentCents: 660,
+        sharePct: 17,
+      },
+    ],
     topSubwayStations: [
       { label: 'ST GEORGE STATION', count: 5, spentCents: 1650, sharePct: 42 },
     ],
@@ -67,8 +79,16 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
     longestStreak: null,
     busiestDay: null,
     mostExpensiveTrip: null,
-    earliestTap: null,
-    latestTap: null,
+    earliestTap: {
+      timeLabel: '6:18 a.m.',
+      date: 'Feb 14, 2026',
+      label: 'ST GEORGE STATION',
+    },
+    latestTap: {
+      timeLabel: '1:52 a.m.',
+      date: 'Oct 19, 2026',
+      label: '300 BLOOR-DANFORTH',
+    },
     ...overrides,
   };
 }
@@ -86,23 +106,32 @@ describe('slideshow helpers', () => {
     expect(saveSlideDurationSec(12)).toBe(12);
   });
 
-  it('builds all 11 slides when subway, bus, and streetcar data exist and skips empty mode slides', () => {
+  it('builds all 18 White Tile flair and content slides in section order', () => {
     const full = buildWrappedSlides(makeSummary());
-    expect(full).toHaveLength(11);
+    expect(full).toHaveLength(18);
     expect(full.map((s) => s.id)).toEqual([
+      'flair-fares',
       'taps',
       'spend',
       'transfers',
+      'flair-modes',
+      'top-mode',
       'modes',
+      'flair-stations',
       'subway',
       'bus',
       'streetcar',
+      'flair-rhythm',
       'time-of-day',
+      'earliest-latest',
       'months',
+      'flair-persona',
       'persona',
       'finale',
     ]);
+  });
 
+  it('omits empty optional slides and removes Stations flair when no station/route data exists', () => {
     const subwayOnly = buildWrappedSlides(
       makeSummary({
         topBusRoutes: [],
@@ -112,22 +141,70 @@ describe('slideshow helpers', () => {
       }),
     );
     expect(subwayOnly.map((s) => s.id)).toEqual([
+      'flair-fares',
       'taps',
       'spend',
       'transfers',
+      'flair-modes',
+      'top-mode',
       'modes',
+      'flair-stations',
       'subway',
+      'flair-rhythm',
+      'time-of-day',
+      'earliest-latest',
+      'months',
+      'flair-persona',
+      'persona',
+      'finale',
+    ]);
+
+    const noStationsOrEndpoints = buildWrappedSlides(
+      makeSummary({
+        topSubwayStations: [],
+        topBusRoutes: [],
+        topBusStops: [],
+        topStreetcarRoutes: [],
+        topStreetcarStops: [],
+        earliestTap: null,
+        latestTap: null,
+      }),
+    );
+    expect(noStationsOrEndpoints.map((s) => s.id)).toEqual([
+      'flair-fares',
+      'taps',
+      'spend',
+      'transfers',
+      'flair-modes',
+      'top-mode',
+      'modes',
+      'flair-rhythm',
       'time-of-day',
       'months',
+      'flair-persona',
       'persona',
       'finale',
     ]);
   });
 
+  it('caps flair slide durations while preserving full base duration on content slides', () => {
+    const slides = buildWrappedSlides(makeSummary());
+    const flair = slides.find((s) => s.isFlair);
+    const content = slides.find((s) => !s.isFlair);
+    expect(flair).toBeDefined();
+    expect(content).toBeDefined();
+    if (!flair || !content) return;
+
+    expect(getSlideDurationMs(flair, 6)).toBe(FLAIR_SLIDE_MAX_DURATION_MS);
+    expect(getSlideDurationMs(flair, 2)).toBe(2000);
+    expect(getSlideDurationMs(content, 6)).toBe(6000);
+    expect(getSlideDurationMs(content, 10)).toBe(10000);
+  });
+
   it('advances and rewinds slide indices cleanly with wrapOnEnd option', () => {
-    expect(getNextSlideIndex(0, 11, false)).toBe(1);
-    expect(getNextSlideIndex(10, 11, false)).toBe(10);
-    expect(getNextSlideIndex(10, 11, true)).toBe(0);
+    expect(getNextSlideIndex(0, 18, false)).toBe(1);
+    expect(getNextSlideIndex(17, 18, false)).toBe(17);
+    expect(getNextSlideIndex(17, 18, true)).toBe(0);
     expect(getPrevSlideIndex(0)).toBe(0);
     expect(getPrevSlideIndex(4)).toBe(3);
   });
