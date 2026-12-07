@@ -4,13 +4,17 @@ import {
   buildWrappedSlides,
   clampSlideDurationSec,
   DEFAULT_SLIDE_DURATION_SEC,
+  FLAIR_DOOR_CLOSE_END_PADDING_MS,
   FLAIR_SLIDE_MAX_DURATION_MS,
+  getFlairDoorAudioSchedule,
   getNextSlideIndex,
   getPrevSlideIndex,
   getSlideAnimationTimings,
   getSlideDurationMs,
   loadSlideDurationSec,
   saveSlideDurationSec,
+  TTC_DOOR_CLOSE_DURATION_MS,
+  TTC_DOOR_OPEN_DURATION_MS,
 } from './slideshow.ts';
 import {
   computeWhiteTileVerticalLayout,
@@ -318,6 +322,27 @@ describe('slideshow helpers', () => {
     expect(iosCompactSe.band2TopPx).toBe(216);
     expect(iosCompactSe.band3TopPx).toBe(432);
     expect(iosCompactSe.band3TopPx + 36).toBeLessThanOrEqual(559 - 34);
+  });
+
+  it('schedules TTC door-open at slide start and door-close before Flair title cards finish', () => {
+    const standard = getFlairDoorAudioSchedule(6000);
+    expect(standard.playOpenAtMs).toBe(0);
+    expect(standard.playCloseAtMs).toBe(
+      6000 - TTC_DOOR_CLOSE_DURATION_MS - FLAIR_DOOR_CLOSE_END_PADDING_MS,
+    );
+    expect(standard.playCloseAtMs).toBeGreaterThanOrEqual(
+      TTC_DOOR_OPEN_DURATION_MS,
+    );
+    expect(standard.playCloseAtMs + TTC_DOOR_CLOSE_DURATION_MS).toBeLessThanOrEqual(
+      6000,
+    );
+
+    for (const shortMs of [4000, 2000]) {
+      const shortSchedule = getFlairDoorAudioSchedule(shortMs);
+      expect(shortSchedule.playOpenAtMs).toBe(0);
+      expect(shortSchedule.playCloseAtMs).toBeGreaterThan(0);
+      expect(shortSchedule.playCloseAtMs).toBeLessThan(shortMs);
+    }
   });
 });
 

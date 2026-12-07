@@ -9,7 +9,11 @@ import { StatsStrip } from './components/StatsStrip.tsx';
 import { SyncForm } from './components/SyncForm.tsx';
 import { WrappedView } from './components/WrappedView.tsx';
 import { createDemoDataset } from './demoData.ts';
-import { initSoundBindings } from './lib/sound.ts';
+import {
+  initSoundBindings,
+  preloadTtcDoorAudio,
+  unlockTtcDoorAudio,
+} from './lib/sound.ts';
 import {
   clearStoredDataset,
   loadStoredDataset,
@@ -57,7 +61,16 @@ export function App() {
 
   useEffect(() => initSoundBindings(), []);
 
+  useEffect(() => {
+    if (dataset) {
+      preloadTtcDoorAudio();
+    }
+  }, [dataset]);
+
   const navigateView = useCallback((next: 'history' | 'wrapped') => {
+    if (next === 'wrapped') {
+      unlockTtcDoorAudio();
+    }
     setActiveView(next);
     try {
       const targetUrl = next === 'wrapped' ? '/wrapped' : '/';

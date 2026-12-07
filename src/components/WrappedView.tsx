@@ -7,7 +7,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -24,9 +24,12 @@ import {
   getSoundTheme,
   playCountCue,
   playRevealCue,
+  preloadTtcDoorAudio,
   setSoundEnabledPref,
   setSoundThemePref,
   SOUND_THEMES,
+  stopTtcDoorSounds,
+  unlockTtcDoorAudio,
 } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
 import type { PrestoEvent } from '@/types.ts';
@@ -121,6 +124,7 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
   );
 
   function handleReplay() {
+    unlockTtcDoorAudio();
     setReplayKey((k) => k + 1);
     if (viewMode === 'all') {
       playCountCue(2000, 'forward');
@@ -129,6 +133,10 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
       }, 2950);
     }
   }
+
+  useEffect(() => {
+    preloadTtcDoorAudio();
+  }, []);
 
   function handleToggleSound(checked: boolean) {
     setSoundEnabledState(checked);
@@ -257,8 +265,18 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
           onSelectSoundTheme={handleSelectSoundTheme}
           replayKey={replayKey}
           onReplay={handleReplay}
-          onSwitchToAllPage={() => setViewMode('all')}
-          onExit={onExit}
+          onSwitchToAllPage={() => {
+            stopTtcDoorSounds();
+            setViewMode('all');
+          }}
+          onExit={
+            onExit
+              ? () => {
+                  stopTtcDoorSounds();
+                  onExit();
+                }
+              : undefined
+          }
         />
       </MotionConfig>
     );
@@ -315,7 +333,10 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                       type="button"
                       data-cuelume-select
                       aria-pressed={false}
-                      onClick={() => setViewMode('slideshow')}
+                      onClick={() => {
+                        unlockTtcDoorAudio();
+                        setViewMode('slideshow');
+                      }}
                       className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
                     >
                       <PlaySquare className="size-3" />

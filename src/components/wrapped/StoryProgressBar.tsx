@@ -9,6 +9,8 @@ interface StoryProgressBarProps {
   activeColor?: string;
   isPaused: boolean;
   runKey: number;
+  milestoneAtMs?: number | null;
+  onMilestone?: () => void;
   onAdvance: () => void;
   onSelectSlide: (index: number) => void;
 }
@@ -20,6 +22,8 @@ export function StoryProgressBar({
   activeColor = '#155748',
   isPaused,
   runKey,
+  milestoneAtMs,
+  onMilestone,
   onAdvance,
   onSelectSlide,
 }: StoryProgressBarProps) {
@@ -27,16 +31,28 @@ export function StoryProgressBar({
   const elapsedRef = useRef<number>(0);
   const lastFrameRef = useRef<number | null>(null);
   const completedRef = useRef<boolean>(false);
+  const milestoneFiredRef = useRef<boolean>(false);
+  const milestoneAtMsRef = useRef<number | null | undefined>(milestoneAtMs);
+  const onMilestoneRef = useRef(onMilestone);
   const onAdvanceRef = useRef(onAdvance);
 
   useEffect(() => {
     onAdvanceRef.current = onAdvance;
   }, [onAdvance]);
 
+  useEffect(() => {
+    milestoneAtMsRef.current = milestoneAtMs;
+  }, [milestoneAtMs]);
+
+  useEffect(() => {
+    onMilestoneRef.current = onMilestone;
+  }, [onMilestone]);
+
   useLayoutEffect(() => {
     elapsedRef.current = 0;
     lastFrameRef.current = null;
     completedRef.current = false;
+    milestoneFiredRef.current = false;
     if (activeFillRef.current) {
       activeFillRef.current.style.transform = 'scaleX(0)';
     }
@@ -71,6 +87,17 @@ export function StoryProgressBar({
         const progress = Math.min(1, elapsedRef.current / safeDurationMs);
         if (activeFillRef.current) {
           activeFillRef.current.style.transform = `scaleX(${progress})`;
+        }
+
+        const targetMilestoneMs = milestoneAtMsRef.current;
+        if (
+          targetMilestoneMs !== null &&
+          targetMilestoneMs !== undefined &&
+          !milestoneFiredRef.current &&
+          elapsedRef.current >= targetMilestoneMs
+        ) {
+          milestoneFiredRef.current = true;
+          onMilestoneRef.current?.();
         }
 
         if (progress >= 1 && !completedRef.current) {

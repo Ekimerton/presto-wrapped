@@ -31,9 +31,14 @@ import {
 } from 'react';
 import { Switch } from '@/components/ui/switch.tsx';
 import {
+  getSoundEnabled,
   playCountCue,
   playCue,
   playRevealCue,
+  playTtcDoorSound,
+  preloadTtcDoorAudio,
+  stopTtcDoorSounds,
+  unlockTtcDoorAudio,
   SOUND_THEMES,
 } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
@@ -50,6 +55,7 @@ import { AnimatedNumber } from './AnimatedNumber.tsx';
 import {
   buildWrappedSlides,
   clampSlideDurationSec,
+  getFlairDoorAudioSchedule,
   getNextSlideIndex,
   getPrevSlideIndex,
   getSlideAnimationTimings,
@@ -923,6 +929,7 @@ export function WrappedSlideshow({
   const currentSlide: WrappedSlideMeta | undefined = slides[safeIndex];
   const activeAccent = currentSlide?.accentColor ?? '#155748';
   const activeSecondary = currentSlide?.secondaryColor ?? '#B5D36A';
+  const isSlidePaused = isPaused || controlsOpen;
   const activeSlideDurationMs = currentSlide
     ? getSlideDurationMs(currentSlide, durationSec)
     : durationSec * 1000;
@@ -934,10 +941,46 @@ export function WrappedSlideshow({
       ),
     [currentSlide, activeSlideDurationMs],
   );
+  const flairDoorSchedule = useMemo(
+    () =>
+      currentSlide?.isFlair
+        ? getFlairDoorAudioSchedule(activeSlideDurationMs)
+        : null,
+    [currentSlide?.isFlair, activeSlideDurationMs],
+  );
   const periodCopy = useMemo(
     () => getPeriodCopyParts(effectivePeriod),
     [effectivePeriod],
   );
+
+  useEffect(() => {
+    preloadTtcDoorAudio();
+  }, []);
+
+  useEffect(() => {
+    if (!currentSlide?.isFlair) {
+      stopTtcDoorSounds();
+      return;
+    }
+    if (getSoundEnabled()) {
+      playTtcDoorSound('open');
+    }
+    return () => {
+      stopTtcDoorSounds();
+    };
+  }, [currentSlide?.id, currentSlide?.isFlair, slideRunKey, replayKey]);
+
+  useEffect(() => {
+    if (isSlidePaused || !soundEnabled) {
+      stopTtcDoorSounds();
+    }
+  }, [isSlidePaused, soundEnabled]);
+
+  const handleFlairDoorClose = useCallback(() => {
+    if (currentSlide?.isFlair && soundEnabled) {
+      playTtcDoorSound('close');
+    }
+  }, [currentSlide?.isFlair, soundEnabled]);
 
   const scatteredTiles = useMemo(
     () => (currentSlide ? getScatteredTilesForSlide(currentSlide.id) : []),
@@ -968,6 +1011,10 @@ export function WrappedSlideshow({
     (isAuto: boolean) => {
       if (slides.length === 0) return;
 
+      if (!isAuto) {
+        unlockTtcDoorAudio();
+      }
+
       if (isAuto && safeIndex >= slides.length - 1) {
         setIsPaused(true);
         playRevealCue('subtle');
@@ -980,31 +1027,41 @@ export function WrappedSlideshow({
       setIsPaused(false);
       if (slides[next]?.id === 'finale') {
         playRevealCue('normal');
-      } else {
+      } else if (
+        !slides[next]?.isFlair &&
+        !(isAuto && currentSlide?.isFlair)
+      ) {
         playCue('navigate', { direction: 'forward', emphasis: 'subtle' });
       }
     },
-    [safeIndex, slides],
+    [currentSlide?.isFlair, safeIndex, slides],
   );
 
   const goPrev = useCallback(() => {
     if (slides.length === 0) return;
+    unlockTtcDoorAudio();
 
     if (safeIndex === 0) {
       setSlideRunKey((k) => k + 1);
       setDirection(-1);
-      playCue('navigate', { direction: 'back', emphasis: 'subtle' });
+      if (!slides[0]?.isFlair) {
+        playCue('navigate', { direction: 'back', emphasis: 'subtle' });
+      }
       return;
     }
 
+    const prev = getPrevSlideIndex(safeIndex);
     setDirection(-1);
-    setSlideIndex(getPrevSlideIndex(safeIndex));
+    setSlideIndex(prev);
     setIsPaused(false);
-    playCue('navigate', { direction: 'back', emphasis: 'subtle' });
-  }, [safeIndex, slides.length]);
+    if (!slides[prev]?.isFlair) {
+      playCue('navigate', { direction: 'back', emphasis: 'subtle' });
+    }
+  }, [safeIndex, slides]);
 
   const jumpToSlide = useCallback(
     (targetIndex: number) => {
+      unlockTtcDoorAudio();
       const clamped = Math.min(Math.max(0, targetIndex), slides.length - 1);
       setDirection(clamped >= safeIndex ? 1 : -1);
       setSlideIndex(clamped);
@@ -1015,6 +1072,7 @@ export function WrappedSlideshow({
   );
 
   const togglePaused = useCallback(() => {
+    unlockTtcDoorAudio();
     setIsPaused((prev) => {
       const next = !prev;
       playCue('toggle', {
@@ -1085,6 +1143,8 @@ export function WrappedSlideshow({
     ) {
       return;
     }
+
+    unlockTtcDoorAudio();
 
     if (controlsOpen) {
       setControlsOpen(false);
@@ -2547,8 +2607,10 @@ export function WrappedSlideshow({
             currentIndex={safeIndex}
             durationMs={activeSlideDurationMs}
             activeColor={activeAccent}
-            isPaused={isPaused || controlsOpen}
+            isPaused={isSlidePaused}
             runKey={replayKey + slideRunKey}
+            milestoneAtMs={flairDoorSchedule?.playCloseAtMs ?? null}
+            onMilestone={handleFlairDoorClose}
             onAdvance={() => goNext(true)}
             onSelectSlide={jumpToSlide}
           />
