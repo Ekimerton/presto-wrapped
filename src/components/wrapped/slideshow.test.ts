@@ -236,7 +236,13 @@ describe('slideshow helpers', () => {
     expect(iosUrlBar.band2TopPx).toBe(288);
     expect(iosUrlBar.band3TopPx).toBe(504);
     expect(iosUrlBar.nowArrivingTopPx).toBe(164);
+    expect(iosUrlBar.contentTopPaddingPx).toBe(74);
+    expect(34 + iosUrlBar.contentTopPaddingPx).toBe(108);
     expect(iosUrlBar.isCompactViewport).toBe(true);
+
+    const iosNotch = computeWhiteTileVerticalLayout(664, 81, 0);
+    expect(iosNotch.contentTopPaddingPx).toBe(27);
+    expect(81 + iosNotch.contentTopPaddingPx).toBe(108);
 
     const topMargin = iosUrlBar.nowArrivingTopPx - 34;
     const bottomMargin = 664 - (iosUrlBar.band3TopPx + 36);

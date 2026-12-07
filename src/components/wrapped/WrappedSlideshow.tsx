@@ -350,6 +350,7 @@ function buildRankedListSlide({
   beat3,
   slideRunKey,
   showSubwayBadges,
+  contentTopPaddingPx,
 }: {
   items: RankedStatItem[];
   isSubway?: boolean;
@@ -357,6 +358,7 @@ function buildRankedListSlide({
   beat3: React.ReactNode;
   slideRunKey: number;
   showSubwayBadges?: boolean;
+  contentTopPaddingPx: number;
 }) {
   const visible = items.slice(0, 5);
   const maxCount = Math.max(1, ...visible.map((item) => item.count));
@@ -378,7 +380,8 @@ function buildRankedListSlide({
   return (
     <div
       key={`ranked-${slideRunKey}`}
-      className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+      className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+      style={{ paddingTop: `${contentTopPaddingPx}px` }}
     >
       <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
         {beat1}
@@ -875,12 +878,17 @@ export function WrappedSlideshow({
       );
     }
 
+    const contentTopStyle = {
+      paddingTop: `${tileLayout.contentTopPaddingPx}px`,
+    };
+
     switch (currentSlide.id) {
       case 'taps':
         return (
           <div
             key={`taps-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               {periodCopy.openingClause}, you tapped your PRESTO card all over
@@ -946,7 +954,8 @@ export function WrappedSlideshow({
         return (
           <div
             key={`spend-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               All those trips added up. Across the GTHA, you spent…
@@ -1002,7 +1011,8 @@ export function WrappedSlideshow({
         return (
           <div
             key={`transfers-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               You knew how to work the 2-hour window. Without paying a cent
@@ -1065,7 +1075,8 @@ export function WrappedSlideshow({
         return (
           <div
             key={`top-mode-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               {rankedModes.length > 1
@@ -1120,7 +1131,8 @@ export function WrappedSlideshow({
           <div
             id="wrapped-mode-breakdown"
             key={`modes-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-6 px-6 pt-[clamp(56px,9dvh,88px)] pb-8 sm:pt-[88px]"
+            className="flex flex-1 flex-col justify-start gap-6 px-6 pb-8"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               Subways, buses, streetcars, and trains—here’s how you got around…
@@ -1228,6 +1240,7 @@ export function WrappedSlideshow({
                 </>
               ),
               slideRunKey,
+              contentTopPaddingPx: tileLayout.contentTopPaddingPx,
             })}
           </div>
         );
@@ -1270,6 +1283,7 @@ export function WrappedSlideshow({
                 </>
               ),
               slideRunKey,
+              contentTopPaddingPx: tileLayout.contentTopPaddingPx,
             })}
           </div>
         );
@@ -1302,6 +1316,7 @@ export function WrappedSlideshow({
                 </>
               ),
               slideRunKey,
+              contentTopPaddingPx: tileLayout.contentTopPaddingPx,
             })}
           </div>
         );
@@ -1363,7 +1378,8 @@ export function WrappedSlideshow({
           <div
             id="wrapped-tod-section"
             key={`tod-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               {riderIdentity} Your average tap was{' '}
@@ -1496,7 +1512,8 @@ export function WrappedSlideshow({
         return (
           <div
             key={`earliest-latest-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               Your earliest and latest taps {periodCopy.ofClause} were:
@@ -1591,7 +1608,8 @@ export function WrappedSlideshow({
           <div
             id="wrapped-months-section"
             key={`months-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               Some months were busier than others. Your biggest transit month
@@ -1700,7 +1718,8 @@ export function WrappedSlideshow({
         return (
           <div
             key={`persona-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               After {summary.activeDays.toLocaleString('en-CA')}{' '}
@@ -1771,7 +1790,8 @@ export function WrappedSlideshow({
         return (
           <div
             key={`finale-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               What a ride across the GTHA. Here’s your {periodCopy.wrappedTitle}
