@@ -88,9 +88,9 @@ export function ConnectSignInScreen({
   const displayedError = localError || errorMessage;
 
   return (
-    <div className="min-h-dvh w-full bg-[#141415] sm:flex sm:items-center sm:justify-center sm:bg-[#0D0D0E] sm:px-4 sm:py-6">
-      <div className="font-wrapped-sans presto-dot-matrix relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#141415] text-white sm:h-[844px] sm:min-h-[844px] sm:w-[390px] sm:overflow-y-auto sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
-        <main className="flex flex-1 flex-col justify-start gap-12 px-6 pt-[calc(3rem+env(safe-area-inset-top,0px))] pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pt-12 sm:pb-8">
+    <div className="flex h-full w-full items-center justify-center overflow-hidden bg-[#141415] sm:bg-[#0D0D0E] sm:px-4 sm:py-4">
+      <div className="font-wrapped-sans presto-dot-matrix relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#141415] text-white sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
+        <main className="flex min-h-0 flex-1 flex-col justify-start gap-8 px-6 pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:gap-10 sm:pt-10 sm:pb-8">
           <div className="space-y-6">
             <div className="flex items-center">
               <div className="flex items-center gap-2.5">
@@ -234,7 +234,7 @@ export function ConnectSignInScreen({
               if (e.target === e.currentTarget) setInfoOpen(false);
             }}
           >
-            <div className="w-full max-w-[340px] space-y-4 rounded-2xl border border-white/15 bg-[#1E1E1F] p-5 shadow-2xl">
+            <div className="max-h-[calc(100dvh-2.5rem)] w-full max-w-[340px] space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#1E1E1F] p-5 shadow-2xl">
               <div className="flex items-start justify-between gap-3">
                 <h2
                   id="login-info-title"

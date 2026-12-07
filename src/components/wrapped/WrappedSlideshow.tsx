@@ -378,12 +378,14 @@ function AnimatedPieChart({
   duration,
   replayKey,
   prefersReducedMotion,
+  compact = false,
 }: {
   slices: PieSliceSpec[];
   delay: number;
   duration: number;
   replayKey: number;
   prefersReducedMotion: boolean;
+  compact?: boolean;
 }) {
   const pathRefs = useRef<Array<SVGPathElement | null>>([]);
 
@@ -439,7 +441,10 @@ function AnimatedPieChart({
   return (
     <svg
       viewBox="0 0 220 220"
-      className="h-[200px] w-[200px] drop-shadow-[0_10px_22px_rgba(20,20,21,0.14)]"
+      className={cn(
+        'drop-shadow-[0_10px_22px_rgba(20,20,21,0.14)]',
+        compact ? 'h-[164px] w-[164px]' : 'h-[200px] w-[200px]',
+      )}
       role="img"
       aria-label="Transit mode breakdown pie chart"
     >
@@ -625,6 +630,7 @@ function buildRankedListSlide({
   contentTopPaddingPx,
   timings,
   prefersReducedMotion,
+  compact,
 }: {
   items: RankedStatItem[];
   isSubway?: boolean;
@@ -635,6 +641,7 @@ function buildRankedListSlide({
   contentTopPaddingPx: number;
   timings: SlideAnimationTimings;
   prefersReducedMotion: boolean;
+  compact: boolean;
 }) {
   const visible = items.slice(0, 5);
   const maxCount = Math.max(1, ...visible.map((item) => item.count));
@@ -660,14 +667,27 @@ function buildRankedListSlide({
   return (
     <div
       key={`ranked-${slideRunKey}`}
-      className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+      className={cn(
+        'flex min-h-0 flex-1 flex-col justify-start px-6',
+        compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+      )}
       style={{ paddingTop: `${contentTopPaddingPx}px` }}
     >
-      <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+      <p
+        className={cn(
+          'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+          compact ? 'text-[21px]' : 'text-2xl',
+        )}
+      >
         {beat1}
       </p>
 
-      <div className="wrapped-beat-2 space-y-4">
+      <div
+        className={cn(
+          'wrapped-beat-2',
+          compact ? 'space-y-2.5' : 'space-y-4',
+        )}
+      >
         {visible.map((item, idx) => {
           const widthPct = Math.max(6, Math.round((item.count / maxCount) * 100));
           const rowDelay = timings.beat2DelaySec + idx * rowStagger;
@@ -681,7 +701,10 @@ function buildRankedListSlide({
               ? getSubwayLineNumbersForStation(item.label)
               : [];
             return (
-              <div key={item.label} className="space-y-1.5">
+              <div
+                key={item.label}
+                className={compact ? 'space-y-1' : 'space-y-1.5'}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
@@ -695,9 +718,13 @@ function buildRankedListSlide({
                     <span
                       className={cn(
                         'font-display truncate tracking-wide text-[#141415]',
-                        idx === 0
-                          ? 'text-xl font-black'
-                          : 'text-lg font-extrabold',
+                        compact
+                          ? idx === 0
+                            ? 'text-lg font-black'
+                            : 'text-base font-extrabold'
+                          : idx === 0
+                            ? 'text-xl font-black'
+                            : 'text-lg font-extrabold',
                       )}
                     >
                       {stationUpper}
@@ -781,7 +808,10 @@ function buildRankedListSlide({
 
           const parsed = splitRouteBadgeAndName(item.label);
           return (
-            <div key={item.label} className="space-y-1.5">
+            <div
+              key={item.label}
+              className={compact ? 'space-y-1' : 'space-y-1.5'}
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
@@ -796,9 +826,13 @@ function buildRankedListSlide({
                   <span
                     className={cn(
                       'font-display truncate tracking-wide text-[#141415]',
-                      idx === 0
-                        ? 'text-xl font-black'
-                        : 'text-lg font-extrabold',
+                      compact
+                        ? idx === 0
+                          ? 'text-lg font-black'
+                          : 'text-base font-extrabold'
+                        : idx === 0
+                          ? 'text-xl font-black'
+                          : 'text-lg font-extrabold',
                     )}
                   >
                     {parsed.name}
@@ -849,7 +883,12 @@ function buildRankedListSlide({
         })}
       </div>
 
-      <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+      <p
+        className={cn(
+          'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+          compact ? 'text-[17px]' : 'text-xl',
+        )}
+      >
         {beat3}
       </p>
     </div>
@@ -1288,6 +1327,7 @@ export function WrappedSlideshow({
       paddingTop: `${tileLayout.contentTopPaddingPx}px`,
     };
     const isReduced = Boolean(prefersReducedMotion);
+    const compact = tileLayout.isCompactViewport;
 
     switch (currentSlide.id) {
       case 'intro': {
@@ -1306,10 +1346,18 @@ export function WrappedSlideshow({
         return (
           <div
             key={`intro-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-5' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               {introOpeningLine}
             </p>
 
@@ -1324,18 +1372,31 @@ export function WrappedSlideshow({
                 mono={false}
                 sound
                 replayKey={slideRunKey}
-                className="font-display block text-[72px] leading-none font-black tracking-tight text-[#2A7D52]"
+                className={cn(
+                  'font-display block leading-none font-black tracking-tight text-[#2A7D52]',
+                  compact ? 'text-[60px]' : 'text-[72px]',
+                )}
               />
               <div className="font-display mt-0.5 text-3xl font-extrabold tracking-tight text-[#141415]">
                 riders
               </div>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               But none took transit quite like you.
             </p>
 
-            <p className="wrapped-beat-4 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-4 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               Let’s start by looking at how you tapped your card.
             </p>
           </div>
@@ -1346,10 +1407,18 @@ export function WrappedSlideshow({
         return (
           <div
             key={`taps-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-5 pb-5' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               {periodCopy.openingClause}, you tapped your PRESTO card all over
               the city. To be precise, you tapped it…
             </p>
@@ -1364,14 +1433,22 @@ export function WrappedSlideshow({
                 mono={false}
                 sound
                 replayKey={slideRunKey}
-                className="font-display block text-[72px] leading-none font-black tracking-tight text-[#155748]"
+                className={cn(
+                  'font-display block leading-none font-black tracking-tight text-[#155748]',
+                  compact ? 'text-[60px]' : 'text-[72px]',
+                )}
               />
               <div className="font-display mt-0.5 text-3xl font-extrabold tracking-tight text-[#141415]">
                 {summary.totalTaps === 1 ? 'time' : 'times'}
               </div>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               {summary.freeTransferCount > 0 ? (
                 <>
                   <span className="font-black text-[#155748]">
@@ -1410,10 +1487,18 @@ export function WrappedSlideshow({
         return (
           <div
             key={`spend-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-5 pb-5' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               All those trips added up. Across the GTA, you spent…
             </p>
 
@@ -1430,9 +1515,13 @@ export function WrappedSlideshow({
                 replayKey={slideRunKey}
                 className={cn(
                   'font-display block leading-none font-black tracking-tight text-[#155748] tabular-nums',
-                  isFiveDigitsOrMore
-                    ? 'text-[56px] sm:text-[62px]'
-                    : 'text-[66px] sm:text-[72px]',
+                  compact
+                    ? isFiveDigitsOrMore
+                      ? 'text-[48px]'
+                      : 'text-[58px]'
+                    : isFiveDigitsOrMore
+                      ? 'text-[56px] sm:text-[62px]'
+                      : 'text-[66px] sm:text-[72px]',
                 )}
                 centsClassName={cn(
                   isFiveDigitsOrMore ? 'text-[32px]' : 'text-[40px]',
@@ -1440,7 +1529,12 @@ export function WrappedSlideshow({
               />
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               That’s an average of{' '}
               <span className="font-wrapped-mono font-bold text-[#155748]">
                 {formatCad(summary.avgTapCents)}
@@ -1461,10 +1555,18 @@ export function WrappedSlideshow({
         return (
           <div
             key={`transfers-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-5 pb-5' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               You knew how to work the 2-hour window. Without paying a cent
               extra…
             </p>
@@ -1480,14 +1582,22 @@ export function WrappedSlideshow({
                 mono={false}
                 sound
                 replayKey={slideRunKey}
-                className="font-display block text-[72px] leading-none font-black tracking-tight text-[#155748]"
+                className={cn(
+                  'font-display block leading-none font-black tracking-tight text-[#155748]',
+                  compact ? 'text-[60px]' : 'text-[72px]',
+                )}
               />
               <div className="font-display text-2xl font-extrabold text-[#141415]">
                 of your taps cost $0.00
               </div>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               {summary.freeTransferCount > 0 ? (
                 <>
                   {summary.freeTransferCount.toLocaleString('en-CA')} free{' '}
@@ -1516,8 +1626,13 @@ export function WrappedSlideshow({
         const topMode = rankedModes[0];
         if (!topMode) return null;
         const labelLen = topMode.label.length;
-        const sizeClass =
-          labelLen <= 6
+        const sizeClass = compact
+          ? labelLen <= 6
+            ? 'text-[58px]'
+            : labelLen <= 9
+              ? 'text-[48px]'
+              : 'text-[40px]'
+          : labelLen <= 6
             ? 'text-[68px] sm:text-[72px]'
             : labelLen <= 9
               ? 'text-[54px] sm:text-[58px]'
@@ -1526,10 +1641,18 @@ export function WrappedSlideshow({
         return (
           <div
             key={`top-mode-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-5 pb-5' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               {rankedModes.length > 1
                 ? 'You took buses, subways, streetcars, and trains. But one mode was clearly your favourite:'
                 : 'One transit mode carried your PRESTO card everywhere you went:'}
@@ -1558,7 +1681,12 @@ export function WrappedSlideshow({
               </div>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               That’s <span className="font-black text-[#1B3B6F]">{topMode.sharePct}%</span>{' '}
               of every tap you made {periodCopy.trailingClause}.
             </p>
@@ -1571,10 +1699,18 @@ export function WrappedSlideshow({
           <div
             id="wrapped-mode-breakdown"
             key={`modes-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-6 px-6 pb-8"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-4' : 'gap-6 pb-8',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               Subways, buses, streetcars, and trains—here’s how you got around…
             </p>
 
@@ -1586,6 +1722,7 @@ export function WrappedSlideshow({
                   duration={slideTimings.beat2AnimDurationSec}
                   replayKey={slideRunKey}
                   prefersReducedMotion={isReduced}
+                  compact={compact}
                 />
               ) : (
                 <p className="text-sm text-[#141415]/60">
@@ -1594,7 +1731,12 @@ export function WrappedSlideshow({
               )}
             </div>
 
-            <div className="wrapped-beat-3 w-full space-y-2">
+            <div
+              className={cn(
+                'wrapped-beat-3 w-full',
+                compact ? 'space-y-1.5' : 'space-y-2',
+              )}
+            >
               {rankedModes.map((mode, idx) => {
                 const swatchColor =
                   WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0';
@@ -1602,7 +1744,10 @@ export function WrappedSlideshow({
                   <div
                     key={mode.id}
                     data-mode={mode.id}
-                    className="flex items-center justify-between text-sm"
+                    className={cn(
+                      'flex items-center justify-between',
+                      compact ? 'text-[13px]' : 'text-sm',
+                    )}
                   >
                     <div className="flex items-center gap-2.5">
                       <span
@@ -1634,7 +1779,10 @@ export function WrappedSlideshow({
         const topStation = summary.topSubwayStations[0];
         if (!topStation) return null;
         return (
-          <div id="wrapped-subway-section" className="flex flex-1 flex-col">
+          <div
+            id="wrapped-subway-section"
+            className="flex min-h-0 flex-1 flex-col"
+          >
             {buildRankedListSlide({
               items: summary.topSubwayStations,
               isSubway: true,
@@ -1653,6 +1801,7 @@ export function WrappedSlideshow({
               contentTopPaddingPx: tileLayout.contentTopPaddingPx,
               timings: slideTimings,
               prefersReducedMotion: isReduced,
+              compact,
             })}
           </div>
         );
@@ -1668,7 +1817,7 @@ export function WrappedSlideshow({
         const parsedTop = splitRouteBadgeAndName(topItem.label);
 
         return (
-          <div id="wrapped-bus-section" className="flex flex-1 flex-col">
+          <div id="wrapped-bus-section" className="flex min-h-0 flex-1 flex-col">
             {buildRankedListSlide({
               items,
               beat1: usingRoutes
@@ -1698,6 +1847,7 @@ export function WrappedSlideshow({
               contentTopPaddingPx: tileLayout.contentTopPaddingPx,
               timings: slideTimings,
               prefersReducedMotion: isReduced,
+              compact,
             })}
           </div>
         );
@@ -1713,7 +1863,10 @@ export function WrappedSlideshow({
         const parsedTop = splitRouteBadgeAndName(topItem.label);
 
         return (
-          <div id="wrapped-streetcar-section" className="flex flex-1 flex-col">
+          <div
+            id="wrapped-streetcar-section"
+            className="flex min-h-0 flex-1 flex-col"
+          >
             {buildRankedListSlide({
               items,
               beat1: usingRoutes
@@ -1733,6 +1886,7 @@ export function WrappedSlideshow({
               contentTopPaddingPx: tileLayout.contentTopPaddingPx,
               timings: slideTimings,
               prefersReducedMotion: isReduced,
+              compact,
             })}
           </div>
         );
@@ -1800,10 +1954,18 @@ export function WrappedSlideshow({
           <div
             id="wrapped-tod-section"
             key={`tod-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               {riderIdentity} Your average tap was{' '}
               <span
                 id="wrapped-avg-time"
@@ -1815,7 +1977,12 @@ export function WrappedSlideshow({
             </p>
 
             <div className="wrapped-beat-2">
-              <div className="mb-6 flex items-baseline justify-between gap-2">
+              <div
+                className={cn(
+                  'flex items-baseline justify-between gap-2',
+                  compact ? 'mb-3' : 'mb-6',
+                )}
+              >
                 <span className="font-display text-4xl font-black tracking-tight text-[#4E2647] tabular-nums sm:text-5xl">
                   {summary.peakHourLabel
                     ? formatCompactHourRange(summary.peakHourLabel)
@@ -1835,7 +2002,12 @@ export function WrappedSlideshow({
                 </span>
               </div>
 
-              <div className="flex h-44 items-end gap-[5px] border-b border-[#141415]/20 pb-2">
+              <div
+                className={cn(
+                  'flex items-end gap-[5px] border-b border-[#141415]/20 pb-2',
+                  compact ? 'h-32' : 'h-44',
+                )}
+              >
                 {hours.map((bucket, idx) => {
                   const ratio = bucket.taps / maxHourTaps;
                   const heightPct =
@@ -1880,7 +2052,10 @@ export function WrappedSlideshow({
               </div>
 
               <div
-                className="font-wrapped-mono grid gap-[5px] pt-2.5 text-center text-[11px] font-bold tabular-nums"
+                className={cn(
+                  'font-wrapped-mono grid gap-[5px] text-center text-[11px] font-bold tabular-nums',
+                  compact ? 'pt-2' : 'pt-2.5',
+                )}
                 style={{
                   gridTemplateColumns: `repeat(${Math.max(1, hours.length)}, minmax(0, 1fr))`,
                 }}
@@ -1929,7 +2104,12 @@ export function WrappedSlideshow({
               </div>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[17px]' : 'text-xl',
+              )}
+            >
               <span className="font-black text-[#4E2647]">
                 {(dominantTod?.taps ?? summary.peakHourTrips).toLocaleString(
                   'en-CA',
@@ -1955,14 +2135,27 @@ export function WrappedSlideshow({
         return (
           <div
             key={`earliest-latest-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               Your earliest and latest taps {periodCopy.ofClause} were:
             </p>
 
-            <div className="wrapped-beat-2 space-y-6">
+            <div
+              className={cn(
+                'wrapped-beat-2',
+                compact ? 'space-y-3.5' : 'space-y-6',
+              )}
+            >
               {summary.earliestTap && earlyParts ? (
                 <div>
                   <div className="flex items-baseline gap-2">
@@ -1973,7 +2166,10 @@ export function WrappedSlideshow({
                       replayKey={slideRunKey}
                       prefersReducedMotion={isReduced}
                       sound
-                      className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums"
+                      className={cn(
+                        'font-display leading-none font-black tracking-tight text-[#4E2647] tabular-nums',
+                        compact ? 'text-[52px]' : 'text-[64px]',
+                      )}
                     />
                     {earlyParts.meridiem ? (
                       <span className="font-display text-2xl font-extrabold tracking-tight text-[#141415]">
@@ -2012,7 +2208,10 @@ export function WrappedSlideshow({
                       replayKey={slideRunKey}
                       prefersReducedMotion={isReduced}
                       sound={!summary.earliestTap || !earlyParts}
-                      className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums"
+                      className={cn(
+                        'font-display leading-none font-black tracking-tight text-[#4E2647] tabular-nums',
+                        compact ? 'text-[52px]' : 'text-[64px]',
+                      )}
                     />
                     {lateParts.meridiem ? (
                       <span className="font-display text-2xl font-extrabold tracking-tight text-[#141415]">
@@ -2028,7 +2227,12 @@ export function WrappedSlideshow({
               ) : null}
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[18px]' : 'text-xl',
+              )}
+            >
               Whether it’s before dawn or after last call, your PRESTO card
               never clocked out.
             </p>
@@ -2079,10 +2283,18 @@ export function WrappedSlideshow({
           <div
             id="wrapped-months-section"
             key={`months-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               Some months were busier than others. Your biggest transit month
               was…
             </p>
@@ -2090,9 +2302,17 @@ export function WrappedSlideshow({
             <div className="wrapped-beat-2">
               <div
                 id="wrapped-busiest-month"
-                className="mb-6 flex items-baseline justify-between gap-2"
+                className={cn(
+                  'flex items-baseline justify-between gap-2',
+                  compact ? 'mb-3' : 'mb-6',
+                )}
               >
-                <span className="font-display text-4xl font-black tracking-tight text-[#4E2647] sm:text-5xl">
+                <span
+                  className={cn(
+                    'font-display font-black tracking-tight text-[#4E2647]',
+                    compact ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl',
+                  )}
+                >
                   {busiestFullName}
                 </span>
                 <span className="font-wrapped-mono shrink-0 text-sm font-bold text-[#141415]/75 tabular-nums">
@@ -2117,7 +2337,12 @@ export function WrappedSlideshow({
 
               {series.length > 0 ? (
                 <>
-                  <div className="flex h-44 items-end gap-2 border-b border-[#141415]/20 pb-2">
+                  <div
+                    className={cn(
+                      'flex items-end gap-2 border-b border-[#141415]/20 pb-2',
+                      compact ? 'h-32' : 'h-44',
+                    )}
+                  >
                     {series.map((bar, idx) => {
                       const ratio = bar.taps / maxMonthTaps;
                       const heightPct =
@@ -2159,7 +2384,10 @@ export function WrappedSlideshow({
                   </div>
 
                   <div
-                    className="font-wrapped-mono grid gap-2 pt-2.5 text-center text-[11px] font-bold text-[#141415]/60"
+                    className={cn(
+                      'font-wrapped-mono grid gap-2 text-center text-[11px] font-bold text-[#141415]/60',
+                      compact ? 'pt-2' : 'pt-2.5',
+                    )}
                     style={{
                       gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))`,
                     }}
@@ -2186,7 +2414,12 @@ export function WrappedSlideshow({
               ) : null}
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[17px]' : 'text-xl',
+              )}
+            >
               Across{' '}
               <span className="font-black text-[#4E2647]">
                 {summary.activeDays.toLocaleString('en-CA')} active{' '}
@@ -2207,8 +2440,11 @@ export function WrappedSlideshow({
         const longestWordLen = Math.max(
           ...`${line1} ${line2}`.split(/\s+/).map((w) => w.length),
         );
-        const headingSizeClass =
-          longestWordLen >= 10
+        const headingSizeClass = compact
+          ? longestWordLen >= 10
+            ? 'text-[38px]'
+            : 'text-[44px]'
+          : longestWordLen >= 10
             ? 'text-[42px] sm:text-[46px]'
             : 'text-[52px] sm:text-[56px]';
         const personaDots = [true, true, true, false, true, false];
@@ -2216,10 +2452,18 @@ export function WrappedSlideshow({
         return (
           <div
             key={`persona-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               After {summary.activeDays.toLocaleString('en-CA')}{' '}
               {summary.activeDays === 1 ? 'day' : 'days'} on the move
               {summary.longestStreak && summary.longestStreak.days > 1
@@ -2230,7 +2474,10 @@ export function WrappedSlideshow({
 
             <div className="wrapped-beat-2">
               <div
-                className="mb-7 inline-grid grid-cols-2 gap-2.5"
+                className={cn(
+                  'inline-grid grid-cols-2',
+                  compact ? 'mb-4 gap-2' : 'mb-7 gap-2.5',
+                )}
                 aria-hidden="true"
               >
                 {personaDots.map((isRed, idx) => (
@@ -2300,7 +2547,12 @@ export function WrappedSlideshow({
               </h1>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[17px]' : 'text-xl',
+              )}
+            >
               {summary.earliestTap && summary.latestTap ? (
                 <>
                   From your earliest{' '}
@@ -2345,17 +2597,35 @@ export function WrappedSlideshow({
         return (
           <div
             key={`finale-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            className={cn(
+              'flex min-h-0 flex-1 flex-col justify-start px-6',
+              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+            )}
             style={contentTopStyle}
           >
-            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
               What a ride across the GTA. Here’s your {periodCopy.wrappedTitle}
               …
             </p>
 
-            <div className="wrapped-beat-2 grid grid-cols-2 gap-x-6 gap-y-7">
+            <div
+              className={cn(
+                'wrapped-beat-2 grid grid-cols-2',
+                compact ? 'gap-x-5 gap-y-4' : 'gap-x-6 gap-y-7',
+              )}
+            >
               <div>
-                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                <div
+                  className={cn(
+                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
+                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
+                  )}
+                >
                   <AnimatedNumber
                     value={summary.totalTaps}
                     duration={metricTimings[0].duration}
@@ -2366,13 +2636,23 @@ export function WrappedSlideshow({
                     replayKey={slideRunKey}
                   />
                 </div>
-                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
+                <div
+                  className={cn(
+                    'font-display font-bold text-[#141415]/75',
+                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
+                  )}
+                >
                   Total Taps
                 </div>
               </div>
 
               <div>
-                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                <div
+                  className={cn(
+                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
+                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
+                  )}
+                >
                   <AnimatedNumber
                     value={fareAnimated.value}
                     format={fareAnimated.format}
@@ -2383,13 +2663,23 @@ export function WrappedSlideshow({
                     replayKey={slideRunKey}
                   />
                 </div>
-                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
+                <div
+                  className={cn(
+                    'font-display font-bold text-[#141415]/75',
+                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
+                  )}
+                >
                   Fares Paid
                 </div>
               </div>
 
               <div>
-                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                <div
+                  className={cn(
+                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
+                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
+                  )}
+                >
                   <AnimatedNumber
                     value={summary.freeTransferCount}
                     duration={metricTimings[2].duration}
@@ -2399,13 +2689,23 @@ export function WrappedSlideshow({
                     replayKey={slideRunKey}
                   />
                 </div>
-                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
+                <div
+                  className={cn(
+                    'font-display font-bold text-[#141415]/75',
+                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
+                  )}
+                >
                   Free Transfers
                 </div>
               </div>
 
               <div>
-                <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
+                <div
+                  className={cn(
+                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
+                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
+                  )}
+                >
                   <AnimatedNumber
                     value={savingsAnimated.value}
                     format={savingsAnimated.format}
@@ -2416,13 +2716,23 @@ export function WrappedSlideshow({
                     replayKey={slideRunKey}
                   />
                 </div>
-                <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
+                <div
+                  className={cn(
+                    'font-display font-bold text-[#141415]/75',
+                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
+                  )}
+                >
                   Transfer Savings
                 </div>
               </div>
             </div>
 
-            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+            <p
+              className={cn(
+                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                compact ? 'text-[17px]' : 'text-xl',
+              )}
+            >
               {topHighlight ? (
                 <>
                   {topHighlight.label}:{' '}
@@ -2481,7 +2791,7 @@ export function WrappedSlideshow({
 
   return (
     <div
-      className="flex min-h-dvh w-full flex-col items-center justify-center bg-[#F6F5F0] sm:bg-[#E7E4DC] sm:px-4 sm:py-5"
+      className="flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#F6F5F0] sm:bg-[#E7E4DC] sm:px-4 sm:py-4"
       aria-label="PRESTO Wrapped slideshow"
     >
       {/* 390x844 White Tile Story Canvas */}
@@ -2491,7 +2801,7 @@ export function WrappedSlideshow({
         onClick={handleStageClick}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="font-wrapped-sans relative flex min-h-dvh w-full cursor-pointer flex-col overflow-hidden bg-[#F6F5F0] text-[#141415] select-none sm:h-[844px] sm:min-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(20,20,21,0.18)] sm:ring-1 sm:ring-[#141415]/10"
+        className="font-wrapped-sans relative flex h-full min-h-0 w-full cursor-pointer flex-col overflow-hidden bg-[#F6F5F0] text-[#141415] select-none sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(20,20,21,0.18)] sm:ring-1 sm:ring-[#141415]/10"
       >
         {/* z-0: Colored TTC Ceramic Tiles (bands on flair + scattered tiles aligned to 6x36 grid) */}
         <div
@@ -2601,7 +2911,7 @@ export function WrappedSlideshow({
         {controlsOpen ? (
           <div
             data-no-slide-nav
-            className="absolute top-[calc(3rem+env(safe-area-inset-top,0px))] right-3 left-3 z-40 hidden rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md sm:top-12 sm:block"
+            className="absolute top-[calc(3rem+env(safe-area-inset-top,0px))] right-3 left-3 z-40 hidden max-h-[calc(100%-3.75rem)] overflow-y-auto rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md sm:top-12 sm:block"
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="font-display text-sm font-extrabold">
@@ -2795,7 +3105,7 @@ export function WrappedSlideshow({
         {/* z-20: Main White Tile Slide Content */}
         <main
           ref={mainRef}
-          className="relative z-20 flex flex-1 flex-col pb-[env(safe-area-inset-bottom,0px)]"
+          className="relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden pb-[env(safe-area-inset-bottom,0px)]"
         >
           <AnimatePresence mode="wait" custom={direction} initial={false}>
             <motion.div
@@ -2816,7 +3126,7 @@ export function WrappedSlideshow({
                   '--wrapped-beat-3-delay': `${slideTimings.beat3DelaySec}s`,
                 } as CSSProperties
               }
-              className="flex flex-1 flex-col"
+              className="flex min-h-0 flex-1 flex-col"
             >
               <SlideTextRevealAudio delaysKey={textRevealCueDelaysKey} />
               {renderSlideBody()}

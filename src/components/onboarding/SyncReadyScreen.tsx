@@ -64,8 +64,8 @@ export function SyncReadyScreen({
   );
 
   return (
-    <div className="min-h-dvh w-full bg-[#141415] sm:flex sm:items-center sm:justify-center sm:bg-[#0D0D0E] sm:px-4 sm:py-6">
-      <div className="font-wrapped-sans presto-dot-matrix relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#141415] text-white sm:h-[844px] sm:min-h-[844px] sm:w-[390px] sm:overflow-y-auto sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
+    <div className="flex h-full w-full items-center justify-center overflow-hidden bg-[#141415] sm:bg-[#0D0D0E] sm:px-4 sm:py-4">
+      <div className="font-wrapped-sans presto-dot-matrix relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#141415] text-white sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
         {isReady && onSwitchAccount ? (
           <button
             id="ready-switch-account-btn"
@@ -77,7 +77,7 @@ export function SyncReadyScreen({
           </button>
         ) : null}
 
-        <main className="flex flex-1 flex-col justify-between gap-8 px-6 pt-[calc(4rem+env(safe-area-inset-top,0px))] pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pt-16 sm:pb-8">
+        <main className="flex min-h-0 flex-1 flex-col justify-between gap-5 px-6 pt-[calc(3.25rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pt-14 sm:pb-7">
           <div>
             <h1 className="font-display text-[34px] leading-tight font-black tracking-tight text-white">
               {isReady ? (
@@ -100,7 +100,7 @@ export function SyncReadyScreen({
             </p>
           </div>
 
-          <div className="space-y-8">
+          <div className="space-y-6">
             <div
               className="flex items-center justify-center gap-3 py-2"
               role="status"
@@ -119,7 +119,7 @@ export function SyncReadyScreen({
               ))}
             </div>
 
-            <ul className="space-y-3.5 text-sm">
+            <ul className="space-y-3 text-sm">
               {steps.map((step) => {
                 const glyph =
                   step.status === 'done'

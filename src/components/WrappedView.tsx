@@ -172,10 +172,10 @@ export function WrappedView({
       <MotionConfig reducedMotion="user">
         <div
           id="wrapped-empty-state"
-          className="min-h-dvh w-full bg-[#141415] sm:flex sm:items-center sm:justify-center sm:bg-[#0D0D0E] sm:px-4 sm:py-6"
+          className="flex h-full w-full items-center justify-center overflow-hidden bg-[#141415] sm:bg-[#0D0D0E] sm:px-4 sm:py-4"
           aria-labelledby="wrapped-heading"
         >
-          <div className="font-wrapped-sans presto-dot-matrix relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#141415] text-white sm:h-[844px] sm:min-h-[844px] sm:w-[390px] sm:overflow-y-auto sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
+          <div className="font-wrapped-sans presto-dot-matrix relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#141415] text-white sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
             {onExit ? (
               <button
                 id="wrapped-exit-btn"
@@ -193,7 +193,7 @@ export function WrappedView({
               </button>
             ) : null}
 
-            <main className="flex flex-1 flex-col justify-between gap-8 px-6 pt-[calc(4rem+env(safe-area-inset-top,0px))] pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pt-16 sm:pb-8">
+            <main className="flex min-h-0 flex-1 flex-col justify-between gap-6 px-6 pt-[calc(3.25rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pt-14 sm:pb-7">
               <div className="flex flex-1 flex-col justify-center">
                 <p className="font-wrapped-mono text-xs font-bold tracking-[0.2em] text-[#B5D36A] uppercase">
                   {emptyYear ? `${emptyYear} WRAPPED` : 'PRESTO WRAPPED'}
@@ -289,7 +289,7 @@ export function WrappedView({
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className="min-h-dvh w-full bg-[radial-gradient(circle_at_50%_0%,#ffffff_0%,#f6f5f1_62%)] px-4 py-4 sm:px-6 sm:py-6"
+        className="h-full w-full overflow-y-auto overscroll-contain bg-[radial-gradient(circle_at_50%_0%,#ffffff_0%,#f6f5f1_62%)] px-4 py-4 sm:px-6 sm:py-6"
         aria-labelledby="wrapped-heading"
       >
         <section className="mx-auto mb-6 flex w-full max-w-2xl flex-col gap-3.5">
