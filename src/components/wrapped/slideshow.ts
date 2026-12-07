@@ -1,15 +1,15 @@
 import type { WrappedSummary } from '@/wrappedStats.ts';
 
-export const DEFAULT_SLIDE_DURATION_SEC = 10;
+export const DEFAULT_SLIDE_DURATION_SEC = 8;
 export const FLAIR_SLIDE_MAX_DURATION_MS = 6000;
 export const MIN_SLIDE_DURATION_SEC = 2;
 export const MAX_SLIDE_DURATION_SEC = 30;
-export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds.v2';
+export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds.v3';
 
-export const CONTENT_BEAT2_DELAY_SEC = 3;
+export const CONTENT_BEAT2_DELAY_SEC = 1;
 export const CONTENT_BEAT2_ANIM_DURATION_SEC = 3;
-export const CONTENT_BEAT3_DELAY_SEC = 6;
-export const FLAIR_BEAT2_DELAY_SEC = 3;
+export const CONTENT_BEAT3_DELAY_SEC = 4;
+export const FLAIR_BEAT2_DELAY_SEC = 0;
 
 export interface SlideAnimationTimings {
   beat1DelaySec: number;
@@ -142,17 +142,11 @@ export function getSlideAnimationTimings(
 ): SlideAnimationTimings {
   const safeDurationMs = Math.max(500, durationMs);
   if (slide.isFlair) {
-    const scale = Math.min(1, safeDurationMs / FLAIR_SLIDE_MAX_DURATION_MS);
-    const beat2DelaySec = +(FLAIR_BEAT2_DELAY_SEC * scale).toFixed(2);
-    const beat2AnimDurationSec = +(
-      (FLAIR_SLIDE_MAX_DURATION_MS / 1000 - FLAIR_BEAT2_DELAY_SEC) *
-      scale
-    ).toFixed(2);
     return {
       beat1DelaySec: 0,
-      beat2DelaySec,
-      beat2AnimDurationSec,
-      beat3DelaySec: beat2DelaySec,
+      beat2DelaySec: FLAIR_BEAT2_DELAY_SEC,
+      beat2AnimDurationSec: 0,
+      beat3DelaySec: FLAIR_BEAT2_DELAY_SEC,
     };
   }
 

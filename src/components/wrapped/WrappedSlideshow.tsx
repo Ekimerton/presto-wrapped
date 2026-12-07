@@ -1182,7 +1182,7 @@ export function WrappedSlideshow({
           className="pointer-events-none relative h-full w-full flex-1"
         >
           <div
-            className="wrapped-beat-1 absolute inset-x-0 px-6 text-center"
+            className="absolute inset-x-0 px-6 text-center"
             style={{ top: `${nowArrivingMainTop}px` }}
           >
             <div className="font-display text-lg font-extrabold tracking-[0.2em] text-[#141415] uppercase">
@@ -1190,7 +1190,7 @@ export function WrappedSlideshow({
             </div>
           </div>
           <div
-            className="wrapped-beat-2 absolute inset-x-6 flex h-[180px] items-center justify-center"
+            className="absolute inset-x-6 flex h-[180px] items-center justify-center"
             style={{ top: `${band2MainTop}px` }}
           >
             <div className="w-full border-b-[6px] border-white bg-[#0B0B0C] px-5 py-6 text-center shadow-2xl">

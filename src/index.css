@@ -1841,12 +1841,12 @@
 
 .wrapped-beat-2 {
   animation: wrappedBeatIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both
-    var(--wrapped-beat-2-delay, 3s);
+    var(--wrapped-beat-2-delay, 1s);
 }
 
 .wrapped-beat-3 {
   animation: wrappedBeatIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both
-    var(--wrapped-beat-3-delay, 6s);
+    var(--wrapped-beat-3-delay, 4s);
 }
 
 @media (prefers-reduced-motion: reduce) {
