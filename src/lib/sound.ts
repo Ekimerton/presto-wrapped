@@ -486,6 +486,15 @@ export function playRevealCue(emphasis: Emphasis = 'subtle'): void {
   }
 }
 
+export function playMechTypeCue(emphasis: Emphasis = 'normal'): void {
+  if (!getSoundEnabled()) return;
+  try {
+    play('type', { theme: 'mech', emphasis });
+  } catch {
+    // Safe fallback in environments without Web Audio
+  }
+}
+
 export function resetSoundCooldownsForTest(): void {
   lastCountCueAt = -Infinity;
   lastRevealCueAt = -Infinity;

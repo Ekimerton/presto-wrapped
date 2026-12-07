@@ -35,6 +35,7 @@ import {
   getSoundEnabled,
   playCountCue,
   playCue,
+  playMechTypeCue,
   playRevealCue,
   playTtcDoorSound,
   preloadTtcDoorAudio,
@@ -61,6 +62,7 @@ import {
   getPrevSlideIndex,
   getSlideAnimationTimings,
   getSlideDurationMs,
+  getSlideTextRevealCueDelaysMs,
   MAX_SLIDE_DURATION_SEC,
   MIN_SLIDE_DURATION_SEC,
   type SlideAnimationTimings,
@@ -574,6 +576,28 @@ function AnimatedClockTime({
   );
 }
 
+function SlideTextRevealAudio({ delaysKey }: { delaysKey: string }) {
+  useEffect(() => {
+    if (!delaysKey) return;
+    const delays = delaysKey
+      .split(',')
+      .map((value) => Number(value))
+      .filter((ms) => Number.isFinite(ms) && ms >= 0);
+    const timers = delays.map((ms) =>
+      window.setTimeout(() => {
+        playMechTypeCue();
+      }, ms),
+    );
+    return () => {
+      for (const id of timers) {
+        window.clearTimeout(id);
+      }
+    };
+  }, [delaysKey]);
+
+  return null;
+}
+
 function splitPersonaHeadline(title: string): [string, string] {
   const words = title.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return ['TRANSIT', 'RIDER'];
@@ -949,6 +973,19 @@ export function WrappedSlideshow({
         : null,
     [currentSlide?.isFlair, activeSlideDurationMs],
   );
+  const textRevealCueDelaysKey = useMemo(() => {
+    if (!currentSlide) return '';
+    return getSlideTextRevealCueDelaysMs(currentSlide, slideTimings, {
+      prefersReducedMotion: Boolean(prefersReducedMotion),
+      hasBothEndpoints: Boolean(summary.earliestTap && summary.latestTap),
+    }).join(',');
+  }, [
+    currentSlide,
+    prefersReducedMotion,
+    slideTimings,
+    summary.earliestTap,
+    summary.latestTap,
+  ]);
   const periodCopy = useMemo(
     () => getPeriodCopyParts(effectivePeriod),
     [effectivePeriod],
@@ -1394,7 +1431,7 @@ export function WrappedSlideshow({
             style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
-              All those trips added up. Across the GTHA, you spent…
+              All those trips added up. Across the GTA, you spent…
             </p>
 
             <div className="wrapped-beat-2">
@@ -2352,7 +2389,7 @@ export function WrappedSlideshow({
             style={contentTopStyle}
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
-              What a ride across the GTHA. Here’s your {periodCopy.wrappedTitle}
+              What a ride across the GTA. Here’s your {periodCopy.wrappedTitle}
               …
             </p>
 
@@ -2804,6 +2841,7 @@ export function WrappedSlideshow({
               }
               className="flex flex-1 flex-col"
             >
+              <SlideTextRevealAudio delaysKey={textRevealCueDelaysKey} />
               {renderSlideBody()}
             </motion.div>
           </AnimatePresence>

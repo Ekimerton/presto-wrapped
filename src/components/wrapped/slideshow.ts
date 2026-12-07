@@ -9,6 +9,7 @@ export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds.v3';
 export const CONTENT_BEAT2_DELAY_SEC = 1;
 export const CONTENT_BEAT2_ANIM_DURATION_SEC = 3;
 export const CONTENT_BEAT3_DELAY_SEC = 4;
+export const CONTENT_BEAT4_OFFSET_SEC = 0.7;
 export const FLAIR_BEAT2_DELAY_SEC = 0;
 
 export const TTC_DOOR_OPEN_DURATION_MS = 1900;
@@ -179,6 +180,63 @@ export function getSlideAnimationTimings(
     beat2AnimDurationSec: +(CONTENT_BEAT2_ANIM_DURATION_SEC * scale).toFixed(2),
     beat3DelaySec: +(CONTENT_BEAT3_DELAY_SEC * scale).toFixed(2),
   };
+}
+
+export function getSlideTextRevealCueDelaysMs(
+  slide: Pick<WrappedSlideMeta, 'id' | 'isFlair'>,
+  timings: SlideAnimationTimings,
+  options?: {
+    prefersReducedMotion?: boolean;
+    hasBothEndpoints?: boolean;
+  },
+): number[] {
+  if (slide.isFlair) {
+    return [];
+  }
+
+  const beat1Ms = Math.max(0, Math.round(timings.beat1DelaySec * 1000));
+  if (options?.prefersReducedMotion) {
+    return [beat1Ms];
+  }
+
+  const beat2Ms = Math.max(0, Math.round(timings.beat2DelaySec * 1000));
+  const beat3Ms = Math.max(0, Math.round(timings.beat3DelaySec * 1000));
+
+  if (slide.id === 'intro') {
+    const beat4Ms = Math.max(
+      0,
+      Math.round((timings.beat3DelaySec + CONTENT_BEAT4_OFFSET_SEC) * 1000),
+    );
+    return [beat1Ms, beat2Ms, beat3Ms, beat4Ms];
+  }
+
+  if (slide.id === 'earliest-latest' && options?.hasBothEndpoints) {
+    const secondTapMs = Math.max(
+      0,
+      Math.round(
+        (timings.beat2DelaySec + timings.beat2AnimDurationSec / 2) * 1000,
+      ),
+    );
+    return [beat1Ms, beat2Ms, secondTapMs, beat3Ms];
+  }
+
+  if (slide.id === 'persona') {
+    const line1Ms = Math.max(
+      0,
+      Math.round(
+        (timings.beat2DelaySec + timings.beat2AnimDurationSec * 0.38) * 1000,
+      ),
+    );
+    const line2Ms = Math.max(
+      0,
+      Math.round(
+        (timings.beat2DelaySec + timings.beat2AnimDurationSec * 0.65) * 1000,
+      ),
+    );
+    return [beat1Ms, line1Ms, line2Ms, beat3Ms];
+  }
+
+  return [beat1Ms, beat2Ms, beat3Ms];
 }
 
 export function getFlairDoorAudioSchedule(

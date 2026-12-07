@@ -5,6 +5,7 @@ import {
   initSoundBindings,
   playCountCue,
   playCue,
+  playMechTypeCue,
   playRevealCue,
   playTtcDoorSound,
   preloadTtcDoorAudio,
@@ -317,5 +318,27 @@ describe('sound manager', () => {
     const lastSource = env.createdSources[env.createdSources.length - 1];
     expect(lastSource.start).toHaveBeenCalledWith(0);
     expect(env.listeners.get('click')?.size ?? 0).toBe(0);
+  });
+
+  it('plays Cuelume mech type cue without mutating the global theme and respects muted state', async () => {
+    installMockAudioEnv('running');
+
+    playMechTypeCue();
+    expect(cuelumeMocks.play).toHaveBeenCalledWith('type', {
+      theme: 'mech',
+      emphasis: 'normal',
+    });
+
+    playMechTypeCue('subtle');
+    expect(cuelumeMocks.play).toHaveBeenLastCalledWith('type', {
+      theme: 'mech',
+      emphasis: 'subtle',
+    });
+    expect(cuelumeMocks.setTheme).not.toHaveBeenCalled();
+
+    const callsBeforeMute = cuelumeMocks.play.mock.calls.length;
+    await setSoundEnabledPref(false);
+    playMechTypeCue();
+    expect(cuelumeMocks.play).toHaveBeenCalledTimes(callsBeforeMute);
   });
 });

@@ -3,6 +3,7 @@ import type { WrappedSummary } from '@/wrappedStats.ts';
 import {
   buildWrappedSlides,
   clampSlideDurationSec,
+  CONTENT_BEAT4_OFFSET_SEC,
   DEFAULT_SLIDE_DURATION_SEC,
   FLAIR_DOOR_CLOSE_END_PADDING_MS,
   FLAIR_SLIDE_MAX_DURATION_MS,
@@ -11,6 +12,7 @@ import {
   getPrevSlideIndex,
   getSlideAnimationTimings,
   getSlideDurationMs,
+  getSlideTextRevealCueDelaysMs,
   loadSlideDurationSec,
   saveSlideDurationSec,
   TTC_DOOR_CLOSE_DURATION_MS,
@@ -383,6 +385,55 @@ describe('slideshow helpers', () => {
       expect(shortSchedule.playCloseAtMs).toBeGreaterThan(0);
       expect(shortSchedule.playCloseAtMs).toBeLessThan(shortMs);
     }
+  });
+
+  it('schedules mech type cues when text reveals on content slides and excludes flair title slides', () => {
+    const slides = buildWrappedSlides(makeSummary());
+    const flair = slides.find((s) => s.isFlair);
+    const intro = slides.find((s) => s.id === 'intro');
+    const taps = slides.find((s) => s.id === 'taps');
+    const earliestLatest = slides.find((s) => s.id === 'earliest-latest');
+    const persona = slides.find((s) => s.id === 'persona');
+    expect(flair && intro && taps && earliestLatest && persona).toBeDefined();
+    if (!flair || !intro || !taps || !earliestLatest || !persona) return;
+
+    const flairTimings = getSlideAnimationTimings(flair, 6000);
+    const contentTimings = getSlideAnimationTimings(taps, 8000);
+
+    expect(getSlideTextRevealCueDelaysMs(flair, flairTimings)).toEqual([]);
+    expect(
+      getSlideTextRevealCueDelaysMs(flair, flairTimings, {
+        prefersReducedMotion: true,
+      }),
+    ).toEqual([]);
+
+    expect(getSlideTextRevealCueDelaysMs(taps, contentTimings)).toEqual([
+      0, 1000, 4000,
+    ]);
+    expect(getSlideTextRevealCueDelaysMs(intro, contentTimings)).toEqual([
+      0,
+      1000,
+      4000,
+      Math.round((4 + CONTENT_BEAT4_OFFSET_SEC) * 1000),
+    ]);
+    expect(
+      getSlideTextRevealCueDelaysMs(earliestLatest, contentTimings, {
+        hasBothEndpoints: true,
+      }),
+    ).toEqual([0, 1000, 2500, 4000]);
+    expect(
+      getSlideTextRevealCueDelaysMs(earliestLatest, contentTimings, {
+        hasBothEndpoints: false,
+      }),
+    ).toEqual([0, 1000, 4000]);
+    expect(getSlideTextRevealCueDelaysMs(persona, contentTimings)).toEqual([
+      0, 2140, 2950, 4000,
+    ]);
+    expect(
+      getSlideTextRevealCueDelaysMs(taps, contentTimings, {
+        prefersReducedMotion: true,
+      }),
+    ).toEqual([0]);
   });
 });
 
