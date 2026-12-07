@@ -11,6 +11,11 @@ import {
   loadSlideDurationSec,
   saveSlideDurationSec,
 } from './slideshow.ts';
+import {
+  computeWhiteTileVerticalLayout,
+  getScatteredTilesForSlide,
+  resolveVisibleTilesForLayout,
+} from './whiteTileTheme.ts';
 
 function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
   return {
@@ -208,4 +213,61 @@ describe('slideshow helpers', () => {
     expect(getPrevSlideIndex(0)).toBe(0);
     expect(getPrevSlideIndex(4)).toBe(3);
   });
+
+  it('keeps exact 844px Stitch bands on desktop and shifts Flair signs up cleanly for iOS URL bars', () => {
+    const desktop = computeWhiteTileVerticalLayout(844, 34, 0);
+    expect(desktop.bandStartRow).toBe(8);
+    expect(desktop.band1TopPx).toBe(288);
+    expect(desktop.band2TopPx).toBe(360);
+    expect(desktop.band3TopPx).toBe(576);
+    expect(desktop.nowArrivingTopPx).toBe(236);
+    expect(desktop.bottomRowShift).toBe(0);
+    expect(desktop.isCompactViewport).toBe(false);
+
+    const flairTiles = getScatteredTilesForSlide('flair-fares');
+    expect(
+      resolveVisibleTilesForLayout(flairTiles, true, desktop),
+    ).toHaveLength(flairTiles.length);
+
+    // iPhone with iOS Safari URL bar visible (~664px viewport height)
+    const iosUrlBar = computeWhiteTileVerticalLayout(664, 34, 0);
+    expect(iosUrlBar.bandStartRow).toBe(6);
+    expect(iosUrlBar.band1TopPx).toBe(216);
+    expect(iosUrlBar.band2TopPx).toBe(288);
+    expect(iosUrlBar.band3TopPx).toBe(504);
+    expect(iosUrlBar.nowArrivingTopPx).toBe(164);
+    expect(iosUrlBar.isCompactViewport).toBe(true);
+
+    const topMargin = iosUrlBar.nowArrivingTopPx - 34;
+    const bottomMargin = 664 - (iosUrlBar.band3TopPx + 36);
+    expect(Math.abs(topMargin - bottomMargin)).toBeLessThanOrEqual(24);
+
+    const visibleOnIos = resolveVisibleTilesForLayout(
+      flairTiles,
+      true,
+      iosUrlBar,
+    );
+    for (const tile of visibleOnIos) {
+      if (tile.row < iosUrlBar.bandStartRow) {
+        expect(tile.row).toBeLessThanOrEqual(iosUrlBar.bandStartRow - 3);
+      } else {
+        expect(tile.row).toBeGreaterThanOrEqual(iosUrlBar.bandStartRow + 9);
+        expect(tile.row).toBeLessThan(iosUrlBar.totalRows);
+      }
+    }
+
+    // Taller modern iPhone (~745px viewport height)
+    const iosTall = computeWhiteTileVerticalLayout(745, 34, 0);
+    expect(iosTall.bandStartRow).toBe(7);
+    expect(iosTall.band2TopPx).toBe(324);
+
+    // Compact iPhone SE (559px) with home-indicator bottom inset (34px)
+    const iosCompactSe = computeWhiteTileVerticalLayout(559, 34, 34);
+    expect(iosCompactSe.bandStartRow).toBe(4);
+    expect(iosCompactSe.band1TopPx).toBe(144);
+    expect(iosCompactSe.band2TopPx).toBe(216);
+    expect(iosCompactSe.band3TopPx).toBe(432);
+    expect(iosCompactSe.band3TopPx + 36).toBeLessThanOrEqual(559 - 34);
+  });
 });
+

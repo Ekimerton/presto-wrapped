@@ -241,3 +241,92 @@ export function getScatteredTilesForSlide(
 ): ScatteredTileSpec[] {
   return TILE_LAYOUTS[slideId];
 }
+
+export interface WhiteTileVerticalLayout {
+  totalRows: number;
+  bandStartRow: number;
+  band1TopPx: number;
+  band2TopPx: number;
+  band3TopPx: number;
+  nowArrivingTopPx: number;
+  bottomRowShift: number;
+  isCompactViewport: boolean;
+}
+
+export function computeWhiteTileVerticalLayout(
+  stageHeight: number,
+  headerHeight = 34,
+  bottomInset = 0,
+): WhiteTileVerticalLayout {
+  const safeHeight =
+    Number.isFinite(stageHeight) && stageHeight > 0 ? stageHeight : 844;
+  const safeHeader =
+    Number.isFinite(headerHeight) && headerHeight >= 0 ? headerHeight : 34;
+  const safeBottom =
+    Number.isFinite(bottomInset) && bottomInset >= 0 ? bottomInset : 0;
+
+  const totalRows = Math.max(12, Math.floor(safeHeight / 36));
+  const usableBottom = Math.max(safeHeader + 360, safeHeight - safeBottom);
+  const targetMidY = (safeHeader + usableBottom) / 2;
+
+  const minRow = Math.max(3, Math.ceil((safeHeader + 60) / 36));
+  const maxRow = Math.max(minRow, Math.floor((usableBottom - 324) / 36));
+  const rawRow = Math.round((targetMidY - 136) / 36);
+  const bandStartRow = Math.min(maxRow, Math.max(minRow, rawRow));
+
+  return {
+    totalRows,
+    bandStartRow,
+    band1TopPx: bandStartRow * 36,
+    band2TopPx: (bandStartRow + 2) * 36,
+    band3TopPx: (bandStartRow + 8) * 36,
+    nowArrivingTopPx: bandStartRow * 36 - 52,
+    bottomRowShift: Math.min(0, totalRows - 23),
+    isCompactViewport: safeHeight < 760,
+  };
+}
+
+export function resolveVisibleTilesForLayout(
+  tiles: ScatteredTileSpec[],
+  isFlair: boolean,
+  layout: WhiteTileVerticalLayout,
+): ScatteredTileSpec[] {
+  const result: ScatteredTileSpec[] = [];
+
+  if (isFlair) {
+    for (const tile of tiles) {
+      if (tile.row < 18) {
+        if (tile.row <= layout.bandStartRow - 3) {
+          result.push(tile);
+        }
+      } else {
+        const shiftedRow = tile.row + layout.bottomRowShift;
+        if (
+          shiftedRow >= layout.bandStartRow + 9 &&
+          shiftedRow < layout.totalRows
+        ) {
+          result.push({ ...tile, row: shiftedRow });
+        }
+      }
+    }
+    return result;
+  }
+
+  for (const tile of tiles) {
+    if (tile.row < 18) {
+      if (!layout.isCompactViewport || tile.row < layout.totalRows - 2) {
+        result.push(tile);
+      }
+    } else if (!layout.isCompactViewport) {
+      result.push(tile);
+    } else {
+      const shiftedRow = tile.row + layout.bottomRowShift;
+      if (shiftedRow >= layout.totalRows - 2 && shiftedRow < layout.totalRows) {
+        result.push({ ...tile, row: shiftedRow });
+      }
+    }
+  }
+
+  return result;
+}
+

@@ -16,6 +16,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,7 +48,9 @@ import {
 } from './slideshow.ts';
 import { StoryProgressBar } from './StoryProgressBar.tsx';
 import {
+  computeWhiteTileVerticalLayout,
   getScatteredTilesForSlide,
+  resolveVisibleTilesForLayout,
   TTC_LINE_BADGE_STYLE,
   WHITE_TILE_MODE_COLORS,
 } from './whiteTileTheme.ts';
@@ -375,7 +378,7 @@ function buildRankedListSlide({
   return (
     <div
       key={`ranked-${slideRunKey}`}
-      className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+      className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
     >
       <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
         {beat1}
@@ -548,9 +551,79 @@ export function WrappedSlideshow({
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [controlsOpen, setControlsOpen] = useState<boolean>(false);
   const [slideRunKey, setSlideRunKey] = useState<number>(0);
+  const [viewportMetrics, setViewportMetrics] = useState<{
+    stageHeight: number;
+    headerHeight: number;
+    bottomInset: number;
+  }>({
+    stageHeight: 844,
+    headerHeight: 34,
+    bottomInset: 0,
+  });
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipeHandledRef = useRef<boolean>(false);
+
+  useLayoutEffect(() => {
+    function measure() {
+      const stageEl = stageRef.current;
+      if (!stageEl) return;
+
+      const isMobile = window.innerWidth < 640;
+      const stageHeightRaw = stageEl.clientHeight;
+      const vv = window.visualViewport;
+      const vvHeight =
+        isMobile && vv && vv.scale <= 1.05
+          ? Math.round(vv.height)
+          : stageHeightRaw;
+      const nextStageHeight = Math.max(
+        360,
+        Math.min(stageHeightRaw || 844, vvHeight || stageHeightRaw || 844),
+      );
+      const nextHeaderHeight = headerRef.current?.offsetHeight || 34;
+      const mainStyles = mainRef.current
+        ? window.getComputedStyle(mainRef.current)
+        : null;
+      const nextBottomInset = mainStyles
+        ? Math.round(parseFloat(mainStyles.paddingBottom) || 0)
+        : 0;
+
+      setViewportMetrics((prev) =>
+        prev.stageHeight === nextStageHeight &&
+        prev.headerHeight === nextHeaderHeight &&
+        prev.bottomInset === nextBottomInset
+          ? prev
+          : {
+              stageHeight: nextStageHeight,
+              headerHeight: nextHeaderHeight,
+              bottomInset: nextBottomInset,
+            },
+      );
+    }
+
+    measure();
+
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => measure())
+        : null;
+    if (observer) {
+      if (stageRef.current) observer.observe(stageRef.current);
+      if (headerRef.current) observer.observe(headerRef.current);
+    }
+
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
+    };
+  }, []);
 
   const safeIndex = Math.min(slideIndex, Math.max(0, slides.length - 1));
   const currentSlide: WrappedSlideMeta | undefined = slides[safeIndex];
@@ -564,6 +637,26 @@ export function WrappedSlideshow({
   const scatteredTiles = useMemo(
     () => (currentSlide ? getScatteredTilesForSlide(currentSlide.id) : []),
     [currentSlide],
+  );
+
+  const tileLayout = useMemo(
+    () =>
+      computeWhiteTileVerticalLayout(
+        viewportMetrics.stageHeight,
+        viewportMetrics.headerHeight,
+        viewportMetrics.bottomInset,
+      ),
+    [viewportMetrics],
+  );
+
+  const visibleScatteredTiles = useMemo(
+    () =>
+      resolveVisibleTilesForLayout(
+        scatteredTiles,
+        Boolean(currentSlide?.isFlair),
+        tileLayout,
+      ),
+    [scatteredTiles, currentSlide?.isFlair, tileLayout],
   );
 
   const goNext = useCallback(
@@ -747,17 +840,31 @@ export function WrappedSlideshow({
     if (!currentSlide) return null;
 
     if (currentSlide.isFlair) {
+      const nowArrivingMainTop = Math.max(
+        16,
+        tileLayout.nowArrivingTopPx - viewportMetrics.headerHeight,
+      );
+      const band2MainTop = Math.max(
+        68,
+        tileLayout.band2TopPx - viewportMetrics.headerHeight,
+      );
       return (
         <div
           key={`${currentSlide.id}-${slideRunKey}`}
           className="pointer-events-none relative h-full w-full flex-1"
         >
-          <div className="wrapped-beat-1 absolute inset-x-0 top-[202px] px-6 text-center">
+          <div
+            className="wrapped-beat-1 absolute inset-x-0 px-6 text-center"
+            style={{ top: `${nowArrivingMainTop}px` }}
+          >
             <div className="font-display text-lg font-extrabold tracking-[0.2em] text-[#141415] uppercase">
               {currentSlide.eyebrow}
             </div>
           </div>
-          <div className="wrapped-beat-2 absolute inset-x-6 top-[326px] flex h-[180px] items-center justify-center">
+          <div
+            className="wrapped-beat-2 absolute inset-x-6 flex h-[180px] items-center justify-center"
+            style={{ top: `${band2MainTop}px` }}
+          >
             <div className="w-full border-b-[6px] border-white bg-[#0B0B0C] px-5 py-6 text-center shadow-2xl">
               <h1 className="font-display text-[30px] leading-[1.06] font-black tracking-[0.08em] text-white uppercase sm:text-[34px]">
                 {currentSlide.flairTitle ?? currentSlide.title}
@@ -773,7 +880,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`taps-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               {periodCopy.openingClause}, you tapped your PRESTO card all over
@@ -839,7 +946,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`spend-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               All those trips added up. Across the GTHA, you spent…
@@ -895,7 +1002,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`transfers-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               You knew how to work the 2-hour window. Without paying a cent
@@ -958,7 +1065,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`top-mode-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               {rankedModes.length > 1
@@ -1013,7 +1120,7 @@ export function WrappedSlideshow({
           <div
             id="wrapped-mode-breakdown"
             key={`modes-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-6 px-6 pt-[88px] pb-8"
+            className="flex flex-1 flex-col justify-start gap-6 px-6 pt-[clamp(56px,9dvh,88px)] pb-8 sm:pt-[88px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               Subways, buses, streetcars, and trains—here’s how you got around…
@@ -1256,7 +1363,7 @@ export function WrappedSlideshow({
           <div
             id="wrapped-tod-section"
             key={`tod-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               {riderIdentity} Your average tap was{' '}
@@ -1389,7 +1496,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`earliest-latest-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               Your earliest and latest taps {periodCopy.ofClause} were:
@@ -1484,7 +1591,7 @@ export function WrappedSlideshow({
           <div
             id="wrapped-months-section"
             key={`months-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               Some months were busier than others. Your biggest transit month
@@ -1593,7 +1700,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`persona-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               After {summary.activeDays.toLocaleString('en-CA')}{' '}
@@ -1664,7 +1771,7 @@ export function WrappedSlideshow({
         return (
           <div
             key={`finale-${slideRunKey}`}
-            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[90px] pb-10"
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pt-[clamp(56px,9dvh,90px)] pb-10 sm:pt-[90px]"
           >
             <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
               What a ride across the GTHA. Here’s your {periodCopy.wrappedTitle}
@@ -1875,6 +1982,7 @@ export function WrappedSlideshow({
 
       {/* 390x844 White Tile Story Canvas */}
       <div
+        ref={stageRef}
         id="wrapped-slide-stage"
         onClick={handleStageClick}
         onTouchStart={handleTouchStart}
@@ -1889,23 +1997,32 @@ export function WrappedSlideshow({
           {currentSlide?.isFlair ? (
             <>
               <div
-                className="absolute inset-x-0 top-[288px] h-[36px]"
-                style={{ backgroundColor: activeAccent }}
+                className="absolute inset-x-0 h-[36px]"
+                style={{
+                  top: `${tileLayout.band1TopPx}px`,
+                  backgroundColor: activeAccent,
+                }}
               />
               <div
-                className="absolute inset-x-0 top-[360px] h-[180px]"
-                style={{ backgroundColor: activeAccent }}
+                className="absolute inset-x-0 h-[180px]"
+                style={{
+                  top: `${tileLayout.band2TopPx}px`,
+                  backgroundColor: activeAccent,
+                }}
               />
               <div
-                className="absolute inset-x-0 top-[576px] h-[36px]"
-                style={{ backgroundColor: activeAccent }}
+                className="absolute inset-x-0 h-[36px]"
+                style={{
+                  top: `${tileLayout.band3TopPx}px`,
+                  backgroundColor: activeAccent,
+                }}
               />
             </>
           ) : null}
 
-          {scatteredTiles.map((tile, idx) => (
+          {visibleScatteredTiles.map((tile, idx) => (
             <div
-              key={`${currentSlide?.id ?? 'slide'}-${idx}`}
+              key={`${currentSlide?.id ?? 'slide'}-${tile.col}-${tile.row}-${idx}`}
               className="absolute h-[36px]"
               style={{
                 left: `calc(${tile.col} * 100% / 6)`,
@@ -1926,7 +2043,11 @@ export function WrappedSlideshow({
         />
 
         {/* z-20: Minimal Slim Top Story Progress Bar ONLY */}
-        <header className="relative z-20 shrink-0 px-4 pt-3.5 pb-1" data-no-slide-nav>
+        <header
+          ref={headerRef}
+          className="relative z-20 shrink-0 px-4 pt-[calc(0.875rem+env(safe-area-inset-top,0px))] pb-1 sm:pt-3.5"
+          data-no-slide-nav
+        >
           <StoryProgressBar
             slides={slides}
             currentIndex={safeIndex}
@@ -1950,7 +2071,7 @@ export function WrappedSlideshow({
           aria-expanded={controlsOpen}
           aria-label="Open slideshow controls"
           onClick={() => setControlsOpen((v) => !v)}
-          className="absolute top-7 right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:hidden"
+          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:hidden"
         >
           <MoreHorizontal className="size-3.5" />
         </button>
@@ -1959,7 +2080,7 @@ export function WrappedSlideshow({
         {controlsOpen ? (
           <div
             data-no-slide-nav
-            className="absolute top-12 right-3 left-3 z-40 rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md"
+            className="absolute top-[calc(3rem+env(safe-area-inset-top,0px))] right-3 left-3 z-40 rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md sm:top-12"
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="font-display text-sm font-extrabold">
@@ -2151,7 +2272,10 @@ export function WrappedSlideshow({
         ) : null}
 
         {/* z-20: Main White Tile Slide Content */}
-        <main className="relative z-20 flex flex-1 flex-col">
+        <main
+          ref={mainRef}
+          className="relative z-20 flex flex-1 flex-col pb-[env(safe-area-inset-bottom,0px)]"
+        >
           <AnimatePresence mode="wait" custom={direction} initial={false}>
             <motion.div
               key={`${currentSlide?.id ?? 'empty'}-${slideRunKey}`}
