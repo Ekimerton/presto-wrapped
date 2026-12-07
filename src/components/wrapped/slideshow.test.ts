@@ -116,10 +116,12 @@ describe('slideshow helpers', () => {
     expect(saveSlideDurationSec(12)).toBe(12);
   });
 
-  it('builds all 18 White Tile flair and content slides in section order', () => {
+  it('builds all 20 White Tile flair and content slides in section order', () => {
     const full = buildWrappedSlides(makeSummary());
-    expect(full).toHaveLength(18);
+    expect(full).toHaveLength(20);
     expect(full.map((s) => s.id)).toEqual([
+      'flair-intro',
+      'intro',
       'flair-fares',
       'taps',
       'spend',
@@ -141,6 +143,40 @@ describe('slideshow helpers', () => {
     ]);
   });
 
+  it('configures Flair 00 and Slide 00 metadata, period-aware titles, and scattered tile counts', () => {
+    const slides2026 = buildWrappedSlides(makeSummary({ period: 'year:2026' }));
+    expect(slides2026[0]).toMatchObject({
+      id: 'flair-intro',
+      section: 'intro',
+      accentColor: '#B5D36A',
+      secondaryColor: '#155748',
+      isFlair: true,
+      eyebrow: 'Now Boarding',
+      flairTitle: '2026 WRAPPED',
+    });
+    expect(slides2026[1]).toMatchObject({
+      id: 'intro',
+      section: 'intro',
+      accentColor: '#B5D36A',
+      secondaryColor: '#155748',
+      isFlair: false,
+      title: 'Across the GTA',
+    });
+
+    expect(
+      buildWrappedSlides(makeSummary({ period: 'year:2025' }))[0].flairTitle,
+    ).toBe('2025 WRAPPED');
+    expect(
+      buildWrappedSlides(makeSummary({ period: 'last-12m' }))[0].flairTitle,
+    ).toBe('12-MONTH WRAPPED');
+    expect(
+      buildWrappedSlides(makeSummary({ period: 'all' }))[0].flairTitle,
+    ).toBe('ALL-TIME WRAPPED');
+
+    expect(getScatteredTilesForSlide('flair-intro')).toHaveLength(12);
+    expect(getScatteredTilesForSlide('intro')).toHaveLength(14);
+  });
+
   it('omits empty optional slides and removes Stations flair when no station/route data exists', () => {
     const subwayOnly = buildWrappedSlides(
       makeSummary({
@@ -151,6 +187,8 @@ describe('slideshow helpers', () => {
       }),
     );
     expect(subwayOnly.map((s) => s.id)).toEqual([
+      'flair-intro',
+      'intro',
       'flair-fares',
       'taps',
       'spend',
@@ -181,6 +219,8 @@ describe('slideshow helpers', () => {
       }),
     );
     expect(noStationsOrEndpoints.map((s) => s.id)).toEqual([
+      'flair-intro',
+      'intro',
       'flair-fares',
       'taps',
       'spend',

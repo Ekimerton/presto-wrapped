@@ -8,7 +8,8 @@ export type AnimatedNumberFormat =
   | 'currency-cents'
   | 'currency-dollars'
   | 'percent'
-  | 'percent-1dp';
+  | 'percent-1dp'
+  | 'millions-1dp';
 
 interface AnimatedNumberProps {
   value: number;
@@ -34,6 +35,10 @@ function formatAnimatedValue(
   }
   if (format === 'currency-dollars') {
     return `$${Math.round(safe).toLocaleString('en-CA')}`;
+  }
+  if (format === 'millions-1dp') {
+    const roundedTenth = Math.round(safe * 10) / 10;
+    return `${roundedTenth.toFixed(1)}M`;
   }
   if (format === 'percent-1dp') {
     const roundedTenth = Math.round(safe * 10) / 10;

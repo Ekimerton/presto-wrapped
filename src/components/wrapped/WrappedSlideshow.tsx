@@ -30,6 +30,7 @@ import {
   type TouchEvent,
 } from 'react';
 import { Switch } from '@/components/ui/switch.tsx';
+import { getEasternDateParts } from '@/lib/easternTime.ts';
 import {
   getSoundEnabled,
   playCountCue,
@@ -1269,6 +1270,58 @@ export function WrappedSlideshow({
     const isReduced = Boolean(prefersReducedMotion);
 
     switch (currentSlide.id) {
+      case 'intro': {
+        const currentEasternYear = String(
+          getEasternDateParts(new Date()).year,
+        );
+        const introOpeningLine =
+          effectivePeriod === `year:${currentEasternYear}`
+            ? 'This year, public transit in the GTA was shared by…'
+            : effectivePeriod.startsWith('year:')
+              ? `In ${effectivePeriod.slice(5)}, public transit in the GTA was shared by…`
+              : effectivePeriod === 'last-12m'
+                ? 'Over the past 12 months, public transit in the GTA was shared by…'
+                : 'Every year, public transit in the GTA is shared by…';
+
+        return (
+          <div
+            key={`intro-${slideRunKey}`}
+            className="flex flex-1 flex-col justify-start gap-7 px-6 pb-10"
+            style={contentTopStyle}
+          >
+            <p className="wrapped-beat-1 font-display max-w-[330px] text-2xl leading-snug font-bold text-[#141415]">
+              {introOpeningLine}
+            </p>
+
+            <div className="wrapped-beat-2">
+              <AnimatedNumber
+                id="wrapped-gta-riders"
+                value={2.4}
+                format="millions-1dp"
+                duration={slideTimings.beat2AnimDurationSec}
+                delay={slideTimings.beat2DelaySec}
+                immediate
+                mono={false}
+                sound
+                replayKey={slideRunKey}
+                className="font-display block text-[72px] leading-none font-black tracking-tight text-[#2A7D52]"
+              />
+              <div className="font-display mt-0.5 text-3xl font-extrabold tracking-tight text-[#141415]">
+                riders
+              </div>
+            </div>
+
+            <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              But none took transit quite like you.
+            </p>
+
+            <p className="wrapped-beat-4 font-display text-xl leading-snug font-bold text-[#141415]/85">
+              Let’s start by looking at how you tapped your card.
+            </p>
+          </div>
+        );
+      }
+
       case 'taps':
         return (
           <div
@@ -2606,7 +2659,9 @@ export function WrappedSlideshow({
             slides={slides}
             currentIndex={safeIndex}
             durationMs={activeSlideDurationMs}
-            activeColor={activeAccent}
+            activeColor={
+              currentSlide?.section === 'intro' ? activeSecondary : activeAccent
+            }
             isPaused={isSlidePaused}
             runKey={replayKey + slideRunKey}
             milestoneAtMs={flairDoorSchedule?.playCloseAtMs ?? null}

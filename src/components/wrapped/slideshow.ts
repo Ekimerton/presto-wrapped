@@ -28,6 +28,7 @@ export interface SlideAnimationTimings {
 }
 
 export type WrappedSectionId =
+  | 'intro'
   | 'fares'
   | 'modes'
   | 'stations'
@@ -45,6 +46,12 @@ export const WRAPPED_SECTION_THEMES: Record<
   WrappedSectionId,
   WrappedSectionTheme
 > = {
+  intro: {
+    id: 'intro',
+    accentColor: '#B5D36A',
+    secondaryColor: '#155748',
+    flairTitle: 'PRESTO WRAPPED',
+  },
   fares: {
     id: 'fares',
     accentColor: '#155748',
@@ -78,6 +85,8 @@ export const WRAPPED_SECTION_THEMES: Record<
 };
 
 export type WrappedSlideId =
+  | 'flair-intro'
+  | 'intro'
   | 'flair-fares'
   | 'taps'
   | 'spend'
@@ -114,6 +123,7 @@ function makeSlideMeta(
   eyebrow: string,
   title: string,
   isFlair = false,
+  flairTitleOverride?: string,
 ): WrappedSlideMeta {
   const theme = WRAPPED_SECTION_THEMES[section];
   return {
@@ -122,7 +132,7 @@ function makeSlideMeta(
     accentColor: theme.accentColor,
     secondaryColor: theme.secondaryColor,
     isFlair,
-    flairTitle: isFlair ? theme.flairTitle : undefined,
+    flairTitle: isFlair ? (flairTitleOverride ?? theme.flairTitle) : undefined,
     eyebrow,
     title,
   };
@@ -218,8 +228,28 @@ export function saveSlideDurationSec(seconds: number): number {
   return clamped;
 }
 
+export function getIntroFlairTitle(period: WrappedSummary['period']): string {
+  if (period.startsWith('year:')) {
+    return `${period.slice(5)} WRAPPED`;
+  }
+  if (period === 'last-12m') {
+    return '12-MONTH WRAPPED';
+  }
+  return 'ALL-TIME WRAPPED';
+}
+
 export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] {
+  const introFlairTitle = getIntroFlairTitle(summary.period);
   const slides: WrappedSlideMeta[] = [
+    makeSlideMeta(
+      'flair-intro',
+      'intro',
+      'Now Boarding',
+      introFlairTitle,
+      true,
+      introFlairTitle,
+    ),
+    makeSlideMeta('intro', 'intro', 'Across the GTA', 'Across the GTA'),
     makeSlideMeta(
       'flair-fares',
       'fares',

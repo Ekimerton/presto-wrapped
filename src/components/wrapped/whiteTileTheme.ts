@@ -215,7 +215,41 @@ const PERSONA_CONTENT_TILES: ScatteredTileSpec[] = [
   { col: 1, row: 22, tone: 'primary', opacity: 0.8 },
 ];
 
+const FLAIR_INTRO_TILES: ScatteredTileSpec[] = [
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
+  { col: 4, row: 2, tone: 'secondary', opacity: 0.8 },
+  { col: 0, row: 3, tone: 'primary', opacity: 1 },
+  { col: 5, row: 3, tone: 'secondary', opacity: 1 },
+  { col: 3, row: 4, tone: 'primary', opacity: 0.7 },
+  { col: 1, row: 5, tone: 'primary', opacity: 0.75 },
+  { col: 1, row: 18, tone: 'secondary', opacity: 0.85 },
+  { col: 4, row: 18, tone: 'primary', opacity: 1 },
+  { col: 3, row: 19, tone: 'primary', opacity: 0.8 },
+  { col: 0, row: 20, tone: 'primary', opacity: 1 },
+  { col: 5, row: 21, tone: 'secondary', opacity: 1 },
+  { col: 2, row: 22, tone: 'primary', opacity: 1 },
+];
+
+const INTRO_CONTENT_TILES: ScatteredTileSpec[] = [
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
+  { col: 4, row: 1, tone: 'secondary', opacity: 1 },
+  { col: 0, row: 2, tone: 'primary', opacity: 0.75 },
+  { col: 3, row: 2, tone: 'primary', opacity: 1 },
+  { col: 4, row: 7, tone: 'primary', opacity: 0.25 },
+  { col: 1, row: 9, tone: 'secondary', opacity: 0.12 },
+  { col: 5, row: 11, tone: 'primary', opacity: 0.25 },
+  { col: 4, row: 15, tone: 'secondary', opacity: 0.14 },
+  { col: 1, row: 18, tone: 'primary', opacity: 1 },
+  { col: 4, row: 18, tone: 'secondary', opacity: 0.8 },
+  { col: 3, row: 19, tone: 'primary', opacity: 1 },
+  { col: 0, row: 20, tone: 'secondary', opacity: 1 },
+  { col: 5, row: 21, tone: 'primary', opacity: 1 },
+  { col: 2, row: 22, tone: 'secondary', opacity: 1 },
+];
+
 const TILE_LAYOUTS: Record<WrappedSlideId, ScatteredTileSpec[]> = {
+  'flair-intro': FLAIR_INTRO_TILES,
+  intro: INTRO_CONTENT_TILES,
   'flair-fares': FLAIR_FARES_TILES,
   taps: FARES_CONTENT_TILES,
   spend: FARES_CONTENT_TILES,
