@@ -1,6 +1,6 @@
 import { animate, useInView, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
-import { playCountCue } from '@/lib/sound.ts';
+import { getCountTapMinGapMs, playCountTapCue } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
 
 export type AnimatedNumberFormat =
@@ -144,18 +144,21 @@ export function AnimatedNumber({
 
     prevValueRef.current = safeValue;
 
-    let soundTimer: number | undefined;
-    if (sound && fromValue !== safeValue) {
-      const cueDurationMs = Math.round(duration * 1000);
-      const cueDirection = safeValue < fromValue ? 'back' : 'forward';
-      if (delay > 0) {
-        soundTimer = window.setTimeout(() => {
-          playCountCue(cueDurationMs, cueDirection);
-        }, Math.round(delay * 1000));
-      } else {
-        playCountCue(cueDurationMs, cueDirection);
+    const shouldPlayTaps = sound && fromValue !== safeValue;
+    const cueDirection: 'forward' | 'back' =
+      safeValue < fromValue ? 'back' : 'forward';
+    const valueSpan = Math.abs(safeValue - fromValue);
+    const formatDisplayKey = (rawVal: number): string => {
+      if (isSplitCents) {
+        const split = formatSplitCurrencyCents(rawVal);
+        return `${split.dollars}${split.cents}`;
       }
-    }
+      return formatAnimatedValue(rawVal, format);
+    };
+
+    let lastDisplayedKey = formatDisplayKey(fromValue);
+    let lastTappedKey = lastDisplayedKey;
+    let lastTapAtMs = -Infinity;
 
     const controls = animate(motionVal, safeValue, {
       duration,
@@ -163,16 +166,34 @@ export function AnimatedNumber({
       ease: [0.25, 0.46, 0.45, 0.94],
       onUpdate: (latest) => {
         writeFormattedValue(latest);
+        if (!shouldPlayTaps) return;
+        const nextKey = formatDisplayKey(latest);
+        if (nextKey === lastDisplayedKey) return;
+        lastDisplayedKey = nextKey;
+        const progress =
+          valueSpan > 0
+            ? Math.min(1, Math.max(0, Math.abs(latest - fromValue) / valueSpan))
+            : 1;
+        const nowMs =
+          typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (nowMs - lastTapAtMs >= getCountTapMinGapMs(progress)) {
+          lastTapAtMs = nowMs;
+          lastTappedKey = nextKey;
+          playCountTapCue(progress, cueDirection);
+        }
       },
       onComplete: () => {
         writeFormattedValue(safeValue);
+        if (!shouldPlayTaps) return;
+        const finalKey = formatDisplayKey(safeValue);
+        if (lastTappedKey !== finalKey) {
+          lastTappedKey = finalKey;
+          playCountTapCue(1, cueDirection, { final: true });
+        }
       },
     });
 
     return () => {
-      if (soundTimer !== undefined) {
-        window.clearTimeout(soundTimer);
-      }
       controls.stop();
     };
   }, [

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  getCountTapMinGapMs,
+  getCountTapPitchMultiplier,
   getSoundEnabled,
   getSoundTheme,
   initSoundBindings,
   playCountCue,
+  playCountTapCue,
   playCue,
   playMechTypeCue,
   playRevealCue,
@@ -44,11 +47,38 @@ function installMockAudioEnv(
 
   interface MockSource {
     buffer: unknown;
+    loop?: boolean;
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
     onended: (() => void) | null;
+  }
+
+  interface MockOscillator {
+    type: OscillatorType;
+    frequency: {
+      value: number;
+      setValueAtTime: ReturnType<typeof vi.fn>;
+      exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+    };
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    onended: (() => void) | null;
+  }
+
+  interface MockBiquadFilter {
+    type: BiquadFilterType;
+    frequency: {
+      value: number;
+      setValueAtTime: ReturnType<typeof vi.fn>;
+      exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+    };
+    Q: { value: number };
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
   }
 
   interface MockGain {
@@ -57,12 +87,15 @@ function installMockAudioEnv(
       setValueAtTime: ReturnType<typeof vi.fn>;
       cancelScheduledValues: ReturnType<typeof vi.fn>;
       linearRampToValueAtTime: ReturnType<typeof vi.fn>;
+      setTargetAtTime: ReturnType<typeof vi.fn>;
     };
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
   }
 
   const createdSources: MockSource[] = [];
+  const createdOscillators: MockOscillator[] = [];
+  const createdFilters: MockBiquadFilter[] = [];
   const createdGains: MockGain[] = [];
 
   class MockAudioContext {
@@ -78,11 +111,13 @@ function installMockAudioEnv(
       numberOfChannels: channels,
       length,
       sampleRate,
+      getChannelData: vi.fn(() => new Float32Array(length)),
     }));
     createBufferSource = vi.fn(() => {
       const source: MockSource = {
         buffer: null,
-        connect: vi.fn(),
+        loop: false,
+        connect: vi.fn((dest) => dest),
         disconnect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn(),
@@ -91,6 +126,38 @@ function installMockAudioEnv(
       createdSources.push(source);
       return source;
     });
+    createOscillator = vi.fn(() => {
+      const osc: MockOscillator = {
+        type: 'sine',
+        frequency: {
+          value: 440,
+          setValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        connect: vi.fn((dest) => dest),
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        onended: null,
+      };
+      createdOscillators.push(osc);
+      return osc;
+    });
+    createBiquadFilter = vi.fn(() => {
+      const filter: MockBiquadFilter = {
+        type: 'bandpass',
+        frequency: {
+          value: 1000,
+          setValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+        },
+        Q: { value: 1 },
+        connect: vi.fn((dest) => dest),
+        disconnect: vi.fn(),
+      };
+      createdFilters.push(filter);
+      return filter;
+    });
     createGain = vi.fn(() => {
       const gain: MockGain = {
         gain: {
@@ -98,8 +165,9 @@ function installMockAudioEnv(
           setValueAtTime: vi.fn(),
           cancelScheduledValues: vi.fn(),
           linearRampToValueAtTime: vi.fn(),
+          setTargetAtTime: vi.fn(),
         },
-        connect: vi.fn(),
+        connect: vi.fn((dest) => dest),
         disconnect: vi.fn(),
       };
       createdGains.push(gain);
@@ -154,6 +222,8 @@ function installMockAudioEnv(
     listeners,
     contexts,
     createdSources,
+    createdOscillators,
+    createdFilters,
     createdGains,
     fetchMock,
   };
@@ -340,5 +410,51 @@ describe('sound manager', () => {
     await setSoundEnabledPref(false);
     playMechTypeCue();
     expect(cuelumeMocks.play).toHaveBeenCalledTimes(callsBeforeMute);
+  });
+
+  it('computes rising count-tap pitch multipliers and spacing monotonically', () => {
+    const start = getCountTapPitchMultiplier(0, 'forward');
+    const mid = getCountTapPitchMultiplier(0.5, 'forward');
+    const end = getCountTapPitchMultiplier(1, 'forward');
+    expect(start).toBeLessThan(mid);
+    expect(mid).toBeLessThan(end);
+    expect(end / start).toBeCloseTo(2, 6);
+
+    expect(getCountTapPitchMultiplier(-1, 'forward')).toBeCloseTo(start, 6);
+    expect(getCountTapPitchMultiplier(2, 'forward')).toBeCloseTo(end, 6);
+    expect(getCountTapPitchMultiplier(0, 'back')).toBeCloseTo(end, 6);
+    expect(getCountTapPitchMultiplier(1, 'back')).toBeCloseTo(start, 6);
+
+    expect(getCountTapMinGapMs(0)).toBe(55);
+    expect(getCountTapMinGapMs(0.5)).toBeGreaterThan(55);
+    expect(getCountTapMinGapMs(0.5)).toBeLessThan(170);
+    expect(getCountTapMinGapMs(1)).toBe(170);
+  });
+
+  it('synthesizes rising-pitch count tap cues across themes and emits zero oscillators when muted', async () => {
+    const env = installMockAudioEnv('running');
+
+    playCountTapCue(0, 'forward');
+    const firstBatchStart = env.createdOscillators.slice();
+    expect(firstBatchStart.length).toBeGreaterThan(0);
+    const startFreq0 = firstBatchStart[0].frequency.setValueAtTime.mock.calls[0][0];
+
+    const countBeforeEnd = env.createdOscillators.length;
+    playCountTapCue(1, 'forward', { final: true });
+    const endOsc = env.createdOscillators[countBeforeEnd];
+    const endFreq0 = endOsc.frequency.setValueAtTime.mock.calls[0][0];
+    expect(endFreq0 / startFreq0).toBeCloseTo(2, 4);
+
+    for (const theme of ['mech', 'bubble', 'press', 'default'] as const) {
+      setSoundThemePref(theme);
+      const oscBefore = env.createdOscillators.length;
+      playCountTapCue(0.4, 'forward');
+      expect(env.createdOscillators.length).toBeGreaterThan(oscBefore);
+    }
+
+    await setSoundEnabledPref(false);
+    const oscBeforeMute = env.createdOscillators.length;
+    playCountTapCue(0.8, 'forward');
+    expect(env.createdOscillators.length).toBe(oscBeforeMute);
   });
 });

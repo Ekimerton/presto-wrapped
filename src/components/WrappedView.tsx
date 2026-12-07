@@ -22,7 +22,6 @@ import { Switch } from '@/components/ui/switch.tsx';
 import {
   getSoundEnabled,
   getSoundTheme,
-  playCountCue,
   playRevealCue,
   preloadTtcDoorAudio,
   setSoundEnabledPref,
@@ -134,7 +133,6 @@ export function WrappedView({
     unlockTtcDoorAudio();
     setReplayKey((k) => k + 1);
     if (viewMode === 'all') {
-      playCountCue(2000, 'forward');
       window.setTimeout(() => {
         playRevealCue('subtle');
       }, 2950);

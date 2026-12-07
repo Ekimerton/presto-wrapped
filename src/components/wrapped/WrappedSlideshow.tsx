@@ -32,8 +32,9 @@ import {
 import { Switch } from '@/components/ui/switch.tsx';
 import { getEasternDateParts } from '@/lib/easternTime.ts';
 import {
+  getCountTapMinGapMs,
   getSoundEnabled,
-  playCountCue,
+  playCountTapCue,
   playCue,
   playMechTypeCue,
   playRevealCue,
@@ -524,38 +525,43 @@ function AnimatedClockTime({
       spanRef.current.textContent = '12:00';
     }
 
-    let soundTimer: number | undefined;
-    if (sound && totalTargetMins > 0) {
-      const cueDurationMs = Math.round(duration * 1000);
-      if (delay > 0) {
-        soundTimer = window.setTimeout(() => {
-          playCountCue(cueDurationMs, 'forward');
-        }, Math.round(delay * 1000));
-      } else {
-        playCountCue(cueDurationMs, 'forward');
-      }
-    }
+    const shouldPlayTaps = sound && totalTargetMins > 0;
+    let lastClockText = '12:00';
+    let lastTappedClock = '12:00';
+    let lastTapAtMs = -Infinity;
 
     const controls = animate(0, totalTargetMins, {
       duration,
       delay,
       ease: [0.25, 0.46, 0.45, 0.94],
       onUpdate: (latest) => {
+        const formatted = formatMinutesToClock(latest);
         if (spanRef.current) {
-          spanRef.current.textContent = formatMinutesToClock(latest);
+          spanRef.current.textContent = formatted;
+        }
+        if (!shouldPlayTaps || formatted === lastClockText) return;
+        lastClockText = formatted;
+        const progress = Math.min(1, Math.max(0, latest / totalTargetMins));
+        const nowMs =
+          typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (nowMs - lastTapAtMs >= getCountTapMinGapMs(progress)) {
+          lastTapAtMs = nowMs;
+          lastTappedClock = formatted;
+          playCountTapCue(progress, 'forward');
         }
       },
       onComplete: () => {
         if (spanRef.current) {
           spanRef.current.textContent = clock;
         }
+        if (shouldPlayTaps && lastTappedClock !== clock) {
+          lastTappedClock = clock;
+          playCountTapCue(1, 'forward', { final: true });
+        }
       },
     });
 
     return () => {
-      if (soundTimer !== undefined) {
-        window.clearTimeout(soundTimer);
-      }
       controls.stop();
     };
   }, [
