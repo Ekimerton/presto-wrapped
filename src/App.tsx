@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { loadProxyUrl, saveProxyUrl } from './apiClient.ts';
+import {
+  loadProxyUrl,
+  saveProxyUrl,
+  SyncClientError,
+  syncPresto,
+} from './apiClient.ts';
 import { ActivityList } from './components/ActivityList.tsx';
 import { CardStrip } from './components/CardStrip.tsx';
 import { FilterBar, type CategoryFilter } from './components/FilterBar.tsx';
 import { Header } from './components/Header.tsx';
+import { ConnectSignInScreen } from './components/onboarding/ConnectSignInScreen.tsx';
+import {
+  getOnboardingYearLabel,
+  type OnboardingPhase,
+} from './components/onboarding/onboardingState.ts';
+import { SyncReadyScreen } from './components/onboarding/SyncReadyScreen.tsx';
 import { SettingsModal } from './components/SettingsModal.tsx';
 import { StatsStrip } from './components/StatsStrip.tsx';
 import { SyncForm } from './components/SyncForm.tsx';
@@ -20,7 +31,23 @@ import {
   mergeDatasets,
   saveStoredDataset,
 } from './storage.ts';
-import type { DateWindow, StoredDataset, SyncResponse } from './types.ts';
+import type {
+  DateWindow,
+  StoredDataset,
+  SyncProgressEvent,
+  SyncResponse,
+} from './types.ts';
+import {
+  computeWrappedSummary,
+  getDefaultWrappedPeriod,
+} from './wrappedStats.ts';
+
+interface OnboardingState {
+  mode: 'real' | 'demo';
+  phase: OnboardingPhase;
+  progress: SyncProgressEvent | null;
+  demoStep: number;
+}
 
 function formatSyncTime(iso: string): string {
   const date = new Date(iso);
@@ -58,6 +85,9 @@ export function App() {
   const [syncModalOpen, setSyncModalOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [referenceNow, setReferenceNow] = useState<number>(() => Date.now());
+  const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
+  const [connectEmail, setConnectEmail] = useState<string>('');
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   useEffect(() => initSoundBindings(), []);
 
@@ -66,6 +96,55 @@ export function App() {
       preloadTtcDoorAudio();
     }
   }, [dataset]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isDarkOnboarding = Boolean(onboarding || !dataset);
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', isDarkOnboarding ? '#141415' : '#F6F5F0');
+  }, [onboarding, dataset]);
+
+  useEffect(() => {
+    if (onboarding?.mode !== 'demo' || onboarding.phase !== 'syncing') return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      const doneTimer = window.setTimeout(() => {
+        setOnboarding((prev) =>
+          prev && prev.mode === 'demo'
+            ? { ...prev, phase: 'ready', demoStep: 3 }
+            : prev,
+        );
+      }, 80);
+      return () => window.clearTimeout(doneTimer);
+    }
+
+    const midTimer = window.setTimeout(() => {
+      setOnboarding((prev) =>
+        prev && prev.mode === 'demo' && prev.phase === 'syncing'
+          ? { ...prev, demoStep: 1 }
+          : prev,
+      );
+    }, 320);
+
+    const readyTimer = window.setTimeout(() => {
+      setOnboarding((prev) =>
+        prev && prev.mode === 'demo'
+          ? { ...prev, phase: 'ready', demoStep: 3 }
+          : prev,
+      );
+    }, 680);
+
+    return () => {
+      window.clearTimeout(midTimer);
+      window.clearTimeout(readyTimer);
+    };
+  }, [onboarding?.mode, onboarding?.phase]);
 
   const navigateView = useCallback((next: 'history' | 'wrapped') => {
     if (next === 'wrapped') {
@@ -97,21 +176,21 @@ export function App() {
         if (syncModalOpen || settingsOpen) {
           setSyncModalOpen(false);
           setSettingsOpen(false);
-        } else if (activeView === 'wrapped') {
+        } else if (activeView === 'wrapped' && onboarding === null) {
           navigateView('history');
         }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeView, navigateView, settingsOpen, syncModalOpen]);
+  }, [activeView, navigateView, onboarding, settingsOpen, syncModalOpen]);
 
   function handleSaveProxyUrl(nextUrl: string) {
     try {
       const normalized = saveProxyUrl(nextUrl);
       setProxyBaseUrl(normalized);
     } catch {
-      // SyncForm / SettingsModal surfaces URL validation errors directly
+      // SyncForm / SettingsModal / ConnectSignInScreen surfaces URL validation errors
     }
   }
 
@@ -128,7 +207,60 @@ export function App() {
     window.scrollTo(0, 0);
   }
 
-  function handleLoadDemo() {
+  async function handleStartRealOnboardingSync(credentials: {
+    email: string;
+    password: string;
+    proxyBaseUrl: string;
+  }) {
+    setConnectEmail(credentials.email);
+    setConnectError(null);
+    handleSaveProxyUrl(credentials.proxyBaseUrl);
+    preloadTtcDoorAudio();
+    unlockTtcDoorAudio();
+    setOnboarding({
+      mode: 'real',
+      phase: 'syncing',
+      progress: { stage: 'auth', message: 'Signing in to PRESTO…' },
+      demoStep: 0,
+    });
+    window.scrollTo(0, 0);
+
+    try {
+      const incoming = await syncPresto({
+        email: credentials.email,
+        password: credentials.password,
+        proxyBaseUrl: credentials.proxyBaseUrl,
+        onProgress: (ev) => {
+          setOnboarding((prev) =>
+            prev ? { ...prev, progress: ev } : prev,
+          );
+        },
+      });
+      const merged = mergeDatasets(dataset, incoming, false);
+      setDataset(merged);
+      saveStoredDataset(merged);
+      setReferenceNow(Date.now());
+      setSelectedCardId(merged.cards.length === 1 ? merged.cards[0].dpan : 'all');
+      setCategory('all');
+      setDateWindow('all');
+      setQuery('');
+      setOnboarding((prev) =>
+        prev ? { ...prev, phase: 'ready' } : prev,
+      );
+    } catch (err) {
+      setOnboarding(null);
+      setConnectError(
+        err instanceof SyncClientError
+          ? err.message
+          : 'Could not sync your PRESTO card. Please try again.',
+      );
+    }
+  }
+
+  function handleStartDemoOnboarding() {
+    setConnectError(null);
+    preloadTtcDoorAudio();
+    unlockTtcDoorAudio();
     const demo = createDemoDataset();
     setDataset(demo);
     saveStoredDataset(demo);
@@ -137,12 +269,26 @@ export function App() {
     setCategory('all');
     setDateWindow('all');
     setQuery('');
+    setOnboarding({
+      mode: 'demo',
+      phase: 'syncing',
+      progress: null,
+      demoStep: 0,
+    });
     window.scrollTo(0, 0);
+  }
+
+  function handleOnboardingGetStarted() {
+    unlockTtcDoorAudio();
+    setOnboarding(null);
+    navigateView('wrapped');
   }
 
   function handleClearLocalData() {
     clearStoredDataset();
     setDataset(null);
+    setOnboarding(null);
+    setConnectError(null);
     navigateView('history');
     setSelectedCardId('all');
     setCategory('all');
@@ -167,6 +313,18 @@ export function App() {
     if (effectiveSelectedCardId === 'all') return dataset.events;
     return dataset.events.filter((ev) => ev.cardId === effectiveSelectedCardId);
   }, [dataset, effectiveSelectedCardId]);
+
+  const onboardingSummary = useMemo(() => {
+    if (onboarding?.phase !== 'ready' || !dataset) return null;
+    const nowDate = new Date(referenceNow);
+    const period = getDefaultWrappedPeriod(cardScopedEvents, nowDate);
+    return computeWrappedSummary(cardScopedEvents, period, nowDate);
+  }, [cardScopedEvents, dataset, onboarding?.phase, referenceNow]);
+
+  const onboardingYearLabel = getOnboardingYearLabel(
+    onboardingSummary?.period ?? null,
+    referenceNow,
+  );
 
   const filteredEvents = useMemo(() => {
     const cutoffMs =
@@ -201,7 +359,35 @@ export function App() {
   const hasActiveFilters =
     category !== 'all' || dateWindow !== 'all' || query.trim().length > 0;
 
-  if (dataset && activeView === 'wrapped') {
+  if (onboarding !== null) {
+    return (
+      <SyncReadyScreen
+        phase={onboarding.phase}
+        mode={onboarding.mode}
+        yearLabel={onboardingYearLabel}
+        progress={onboarding.progress}
+        demoStep={onboarding.demoStep}
+        summary={onboardingSummary}
+        onGetStarted={handleOnboardingGetStarted}
+      />
+    );
+  }
+
+  if (!dataset) {
+    return (
+      <ConnectSignInScreen
+        yearLabel={onboardingYearLabel}
+        initialEmail={connectEmail}
+        proxyBaseUrl={proxyBaseUrl}
+        errorMessage={connectError}
+        onProxyBaseUrlChange={handleSaveProxyUrl}
+        onStartRealSync={handleStartRealOnboardingSync}
+        onStartDemo={handleStartDemoOnboarding}
+      />
+    );
+  }
+
+  if (activeView === 'wrapped') {
     return (
       <WrappedView
         events={cardScopedEvents}
@@ -214,54 +400,30 @@ export function App() {
   return (
     <div className="app-shell">
       <Header
-        hasDataset={Boolean(dataset)}
-        isDemo={Boolean(dataset?.isDemo)}
+        hasDataset
+        isDemo={Boolean(dataset.isDemo)}
         onOpenSync={() => setSyncModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="main-content shell-inner">
-        {!dataset ? (
-          <section aria-labelledby="connect-heading">
-            <div className="connect-hero">
-              <p className="connect-eyebrow">Unofficial PRESTO Viewer</p>
-              <h1 className="connect-heading" id="connect-heading">
-                Your transit history, without storing your login
-              </h1>
-              <p className="connect-subtitle">
-                Pull TTC, GO Transit, UP Express, and regional PRESTO taps
-                straight to your browser via an open-source, zero-retention
-                proxy.
-              </p>
+        <section aria-labelledby="history-heading">
+          {dataset.isDemo ? (
+            <div className="alert alert-demo" role="status">
+              <span>
+                Viewing <strong>sample Toronto commuter trips</strong>. Your real
+                card is not connected yet.
+              </span>
+              <button
+                id="demo-connect-real-btn"
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setSyncModalOpen(true)}
+              >
+                Connect real card
+              </button>
             </div>
-
-            <div className="panel connect-card">
-              <SyncForm
-                proxyBaseUrl={proxyBaseUrl}
-                onProxyBaseUrlChange={handleSaveProxyUrl}
-                onSyncSuccess={handleSyncSuccess}
-                onLoadDemo={handleLoadDemo}
-              />
-            </div>
-          </section>
-        ) : (
-          <section aria-labelledby="history-heading">
-            {dataset.isDemo ? (
-              <div className="alert alert-demo" role="status">
-                <span>
-                  Viewing <strong>sample Toronto commuter trips</strong>. Your
-                  real card is not connected yet.
-                </span>
-                <button
-                  id="demo-connect-real-btn"
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setSyncModalOpen(true)}
-                >
-                  Connect real card
-                </button>
-              </div>
-            ) : null}
+          ) : null}
 
             {!dataset.isDemo &&
             (dataset.meta?.warnings?.length || dataset.meta?.hasMore) ? (
@@ -307,7 +469,7 @@ export function App() {
                 role="tab"
                 className="view-tab"
                 data-cuelume-select
-                aria-selected={activeView === 'history'}
+                aria-selected
                 onClick={() => navigateView('history')}
               >
                 Trip History
@@ -318,7 +480,7 @@ export function App() {
                 role="tab"
                 className="view-tab"
                 data-cuelume-select
-                aria-selected={activeView === 'wrapped'}
+                aria-selected={false}
                 onClick={() => navigateView('wrapped')}
               >
                 PRESTO Wrapped
@@ -370,7 +532,6 @@ export function App() {
               }}
             />
           </section>
-        )}
       </main>
 
       <footer className="app-footer">

@@ -1857,3 +1857,38 @@
   }
 }
 
+.presto-dot-matrix {
+  background-image: radial-gradient(
+    rgba(181, 211, 106, 0.18) 1px,
+    transparent 1px
+  );
+  background-size: 14px 14px;
+}
+
+.presto-lime-glow {
+  box-shadow: 0 0 22px rgba(181, 211, 106, 0.32);
+}
+
+@keyframes prestoDotBounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-10px);
+    opacity: 1;
+  }
+}
+
+.presto-dot-bounce {
+  animation: prestoDotBounce 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presto-dot-bounce {
+    animation: none;
+    opacity: 0.85;
+  }
+}
