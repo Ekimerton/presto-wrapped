@@ -109,8 +109,12 @@ export function SyncReadyScreen({
               {DOT_DELAYS.map((delay) => (
                 <span
                   key={delay}
-                  className="presto-dot-bounce h-3 w-3 rounded-full bg-[#B5D36A]"
-                  style={{ animationDelay: delay }}
+                  className={
+                    isReady
+                      ? 'h-3 w-3 rounded-full bg-[#B5D36A]'
+                      : 'presto-dot-bounce h-3 w-3 rounded-full bg-[#B5D36A]'
+                  }
+                  style={isReady ? undefined : { animationDelay: delay }}
                 />
               ))}
             </div>
