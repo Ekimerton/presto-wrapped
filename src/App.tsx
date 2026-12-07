@@ -12,7 +12,6 @@ import {
 } from './components/onboarding/onboardingState.ts';
 import { SyncReadyScreen } from './components/onboarding/SyncReadyScreen.tsx';
 import { WrappedView } from './components/WrappedView.tsx';
-import { createDemoDataset } from './demoData.ts';
 import {
   initSoundBindings,
   preloadTtcDoorAudio,
@@ -29,9 +28,8 @@ import type { StoredDataset, SyncProgressEvent } from './types.ts';
 import { computeWrappedSummary, type WrappedPeriod } from './wrappedStats.ts';
 
 interface SyncSessionState {
-  mode: 'real' | 'demo';
+  mode: 'real';
   progress: SyncProgressEvent | null;
-  demoStep: number;
 }
 
 function getInitialRouteFromLocation(): {
@@ -91,39 +89,6 @@ export function App() {
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', isDarkScreen ? '#141415' : '#F6F5F0');
   }, [activeView, dataset, syncSession]);
-
-  useEffect(() => {
-    if (syncSession?.mode !== 'demo') return;
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion) {
-      const doneTimer = window.setTimeout(() => {
-        setActiveView('ready');
-        setSyncSession(null);
-      }, 80);
-      return () => window.clearTimeout(doneTimer);
-    }
-
-    const midTimer = window.setTimeout(() => {
-      setSyncSession((prev) =>
-        prev && prev.mode === 'demo' ? { ...prev, demoStep: 1 } : prev,
-      );
-    }, 320);
-
-    const readyTimer = window.setTimeout(() => {
-      setActiveView('ready');
-      setSyncSession(null);
-    }, 680);
-
-    return () => {
-      window.clearTimeout(midTimer);
-      window.clearTimeout(readyTimer);
-    };
-  }, [syncSession?.mode]);
 
   const launchWrapped = useCallback((period: WrappedPeriod) => {
     unlockTtcDoorAudio();
@@ -226,7 +191,6 @@ export function App() {
     setSyncSession({
       mode: 'real',
       progress: { stage: 'auth', message: 'Signing in to PRESTO…' },
-      demoStep: 0,
     });
     window.scrollTo(0, 0);
 
@@ -257,23 +221,6 @@ export function App() {
     }
   }
 
-  function handleStartDemoOnboarding() {
-    setConnectError(null);
-    preloadTtcDoorAudio();
-    unlockTtcDoorAudio();
-    const demo = createDemoDataset();
-    setDataset(demo);
-    saveStoredDataset(demo);
-    setReferenceNow(Date.now());
-    setActiveView('ready');
-    setSyncSession({
-      mode: 'demo',
-      progress: null,
-      demoStep: 0,
-    });
-    window.scrollTo(0, 0);
-  }
-
   const nowDate = useMemo(() => new Date(referenceNow), [referenceNow]);
 
   const getStartedPeriod = useMemo(
@@ -300,7 +247,6 @@ export function App() {
         errorMessage={connectError}
         onProxyBaseUrlChange={handleSaveProxyUrl}
         onStartRealSync={handleStartRealOnboardingSync}
-        onStartDemo={handleStartDemoOnboarding}
       />
     );
   }
@@ -323,7 +269,7 @@ export function App() {
       mode={syncSession ? syncSession.mode : dataset?.isDemo ? 'demo' : 'real'}
       yearLabel={onboardingYearLabel}
       progress={syncSession?.progress ?? null}
-      demoStep={syncSession ? syncSession.demoStep : 3}
+      demoStep={3}
       summary={syncSession === null ? readySummary : null}
       onGetStarted={() => launchWrapped(getStartedPeriod)}
       onSeeAllTime={() => launchWrapped('all')}

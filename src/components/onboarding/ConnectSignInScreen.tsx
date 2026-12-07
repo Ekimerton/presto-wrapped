@@ -12,7 +12,6 @@ interface ConnectSignInScreenProps {
     password: string;
     proxyBaseUrl: string;
   }) => void;
-  onStartDemo: () => void;
 }
 
 export function ConnectSignInScreen({
@@ -22,7 +21,6 @@ export function ConnectSignInScreen({
   errorMessage,
   onProxyBaseUrlChange,
   onStartRealSync,
-  onStartDemo,
 }: ConnectSignInScreenProps) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
@@ -132,10 +130,6 @@ export function ConnectSignInScreen({
                 Tap in to unwrap your{' '}
                 <span className="text-[#B5D36A]">{yearLabel}.</span>
               </h1>
-              <p className="mt-3 text-[15px] leading-relaxed text-white/70">
-                Sign in with your PRESTO account to pull your year of rides. Zero
-                password storage—processed once and forgotten.
-              </p>
             </div>
           </div>
 
@@ -214,7 +208,7 @@ export function ConnectSignInScreen({
               </div>
             </div>
 
-            <div className="space-y-3 pt-1">
+            <div className="pt-1">
               <button
                 id="sync-submit-btn"
                 type="submit"
@@ -224,16 +218,6 @@ export function ConnectSignInScreen({
               >
                 <span>Tap In &amp; Unwrap {yearLabel}</span>
                 <span aria-hidden="true">→</span>
-              </button>
-
-              <button
-                id="load-demo-btn"
-                type="button"
-                data-cuelume-tap
-                onClick={onStartDemo}
-                className="font-display flex w-full cursor-pointer items-center justify-center py-2.5 text-sm font-bold text-white/75 transition-colors hover:text-[#B5D36A]"
-              >
-                Or preview with sample {yearLabel} trips
               </button>
             </div>
           </form>
@@ -284,8 +268,6 @@ export function ConnectSignInScreen({
                 </p>
                 <p className="font-medium text-[#B5D36A]">
                   Still, it’s always smart to be cautious with third-party tools.
-                  If you’d rather not sign in, you can use the sample{' '}
-                  {yearLabel} trips preview instead.
                 </p>
               </div>
 
