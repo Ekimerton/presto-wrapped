@@ -1,4 +1,9 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  animate,
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+} from 'framer-motion';
 import type { ThemeName } from 'cuelume';
 import {
   ArrowLeft,
@@ -20,11 +25,17 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type TouchEvent,
 } from 'react';
 import { Switch } from '@/components/ui/switch.tsx';
-import { playCue, playRevealCue, SOUND_THEMES } from '@/lib/sound.ts';
+import {
+  playCountCue,
+  playCue,
+  playRevealCue,
+  SOUND_THEMES,
+} from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
 import {
   getSubwayLineNumbersForStation,
@@ -41,9 +52,11 @@ import {
   clampSlideDurationSec,
   getNextSlideIndex,
   getPrevSlideIndex,
+  getSlideAnimationTimings,
   getSlideDurationMs,
   MAX_SLIDE_DURATION_SEC,
   MIN_SLIDE_DURATION_SEC,
+  type SlideAnimationTimings,
   type WrappedSlideMeta,
 } from './slideshow.ts';
 import { StoryProgressBar } from './StoryProgressBar.tsx';
@@ -132,11 +145,20 @@ function formatCad(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function formatWholeOrCompactCad(cents: number): string {
+function getCompactCadAnimatedProps(cents: number): {
+  value: number;
+  format: 'currency-dollars' | 'currency-cents';
+} {
   if (cents >= 10000) {
-    return `$${Math.round(cents / 100).toLocaleString('en-CA')}`;
+    return {
+      value: Math.round(cents / 100),
+      format: 'currency-dollars',
+    };
   }
-  return formatCad(cents);
+  return {
+    value: cents,
+    format: 'currency-cents',
+  };
 }
 
 function getPeriodCopyParts(period: WrappedPeriod): {
@@ -331,6 +353,220 @@ function buildPieSlicePath(
   return `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
 }
 
+interface PieSliceSpec {
+  mode: ModeBreakdownItem;
+  color: string;
+  start: number;
+  end: number;
+}
+
+const FULL_CIRCLE_PATH =
+  'M 110 14 A 96 96 0 1 1 110 206 A 96 96 0 1 1 110 14 Z';
+
+function AnimatedPieChart({
+  slices,
+  delay,
+  duration,
+  replayKey,
+  prefersReducedMotion,
+}: {
+  slices: PieSliceSpec[];
+  delay: number;
+  duration: number;
+  replayKey: number;
+  prefersReducedMotion: boolean;
+}) {
+  const pathRefs = useRef<Array<SVGPathElement | null>>([]);
+
+  useEffect(() => {
+    const writeSweep = (sweepProgress: number) => {
+      const currentAngle = -Math.PI / 2 + Math.PI * 2 * sweepProgress;
+      for (let i = 0; i < slices.length; i += 1) {
+        const el = pathRefs.current[i];
+        const slice = slices[i];
+        if (!el || !slice) continue;
+        if (currentAngle <= slice.start) {
+          el.setAttribute('d', '');
+          continue;
+        }
+        const visibleEnd = Math.min(currentAngle, slice.end);
+        const delta = visibleEnd - slice.start;
+        if (delta <= 0.001) {
+          el.setAttribute('d', '');
+        } else if (delta >= Math.PI * 2 - 0.001) {
+          el.setAttribute('d', FULL_CIRCLE_PATH);
+        } else {
+          el.setAttribute(
+            'd',
+            buildPieSlicePath(110, 110, 96, slice.start, visibleEnd),
+          );
+        }
+      }
+    };
+
+    if (prefersReducedMotion || duration <= 0) {
+      writeSweep(1);
+      return;
+    }
+
+    writeSweep(0);
+    const controls = animate(0, 1, {
+      duration,
+      delay,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (latest) => {
+        writeSweep(latest);
+      },
+      onComplete: () => {
+        writeSweep(1);
+      },
+    });
+
+    return () => {
+      controls.stop();
+    };
+  }, [slices, delay, duration, replayKey, prefersReducedMotion]);
+
+  return (
+    <svg
+      viewBox="0 0 220 220"
+      className="h-[200px] w-[200px] drop-shadow-[0_10px_22px_rgba(20,20,21,0.14)]"
+      role="img"
+      aria-label="Transit mode breakdown pie chart"
+    >
+      {slices.map((s, idx) => {
+        const initialD = prefersReducedMotion
+          ? slices.length === 1
+            ? FULL_CIRCLE_PATH
+            : buildPieSlicePath(110, 110, 96, s.start, s.end)
+          : '';
+        return (
+          <path
+            key={s.mode.id}
+            ref={(el) => {
+              pathRefs.current[idx] = el;
+            }}
+            d={initialD}
+            fill={s.color}
+            stroke="#F6F5F0"
+            strokeWidth={3}
+            strokeLinejoin="round"
+          >
+            <title>
+              {s.mode.label}: {s.mode.taps} taps ({s.mode.sharePct}%)
+            </title>
+          </path>
+        );
+      })}
+    </svg>
+  );
+}
+
+function AnimatedClockTime({
+  clock,
+  delay,
+  duration,
+  replayKey,
+  prefersReducedMotion,
+  sound = false,
+  className,
+}: {
+  clock: string;
+  delay: number;
+  duration: number;
+  replayKey: number;
+  prefersReducedMotion: boolean;
+  sound?: boolean;
+  className?: string;
+}) {
+  const spanRef = useRef<HTMLSpanElement | null>(null);
+  const match = /^(\d{1,2}):(\d{2})$/.exec(clock.trim());
+  const parsedHour = match ? Number(match[1]) : NaN;
+  const parsedMin = match ? Number(match[2]) : NaN;
+  const isParseable =
+    Number.isFinite(parsedHour) &&
+    Number.isFinite(parsedMin) &&
+    parsedHour >= 0 &&
+    parsedHour <= 12 &&
+    parsedMin >= 0 &&
+    parsedMin <= 59;
+  const totalTargetMins = isParseable
+    ? (parsedHour === 0 || parsedHour === 12 ? 12 : parsedHour % 12) * 60 +
+      parsedMin
+    : 0;
+
+  useEffect(() => {
+    const formatMinutesToClock = (rawMins: number): string => {
+      const rounded = Math.max(0, Math.round(rawMins));
+      const h24 = Math.floor(rounded / 60);
+      const m = rounded % 60;
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      return `${h12}:${String(m).padStart(2, '0')}`;
+    };
+
+    if (prefersReducedMotion || !isParseable || duration <= 0) {
+      if (spanRef.current) {
+        spanRef.current.textContent = clock;
+      }
+      return;
+    }
+
+    if (spanRef.current) {
+      spanRef.current.textContent = '12:00';
+    }
+
+    let soundTimer: number | undefined;
+    if (sound && totalTargetMins > 0) {
+      const cueDurationMs = Math.round(duration * 1000);
+      if (delay > 0) {
+        soundTimer = window.setTimeout(() => {
+          playCountCue(cueDurationMs, 'forward');
+        }, Math.round(delay * 1000));
+      } else {
+        playCountCue(cueDurationMs, 'forward');
+      }
+    }
+
+    const controls = animate(0, totalTargetMins, {
+      duration,
+      delay,
+      ease: [0.25, 0.46, 0.45, 0.94],
+      onUpdate: (latest) => {
+        if (spanRef.current) {
+          spanRef.current.textContent = formatMinutesToClock(latest);
+        }
+      },
+      onComplete: () => {
+        if (spanRef.current) {
+          spanRef.current.textContent = clock;
+        }
+      },
+    });
+
+    return () => {
+      if (soundTimer !== undefined) {
+        window.clearTimeout(soundTimer);
+      }
+      controls.stop();
+    };
+  }, [
+    clock,
+    isParseable,
+    totalTargetMins,
+    delay,
+    duration,
+    replayKey,
+    prefersReducedMotion,
+    sound,
+  ]);
+
+  return (
+    <span ref={spanRef} className={className}>
+      {prefersReducedMotion || !isParseable ? clock : '12:00'}
+    </span>
+  );
+}
+
 function splitPersonaHeadline(title: string): [string, string] {
   const words = title.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return ['TRANSIT', 'RIDER'];
@@ -351,6 +587,8 @@ function buildRankedListSlide({
   slideRunKey,
   showSubwayBadges,
   contentTopPaddingPx,
+  timings,
+  prefersReducedMotion,
 }: {
   items: RankedStatItem[];
   isSubway?: boolean;
@@ -359,9 +597,15 @@ function buildRankedListSlide({
   slideRunKey: number;
   showSubwayBadges?: boolean;
   contentTopPaddingPx: number;
+  timings: SlideAnimationTimings;
+  prefersReducedMotion: boolean;
 }) {
   const visible = items.slice(0, 5);
   const maxCount = Math.max(1, ...visible.map((item) => item.count));
+  const rowStagger =
+    visible.length > 1
+      ? (timings.beat2AnimDurationSec * 0.24) / (visible.length - 1)
+      : 0;
   const barFills = [
     '#B8522E',
     '#141415',
@@ -390,6 +634,11 @@ function buildRankedListSlide({
       <div className="wrapped-beat-2 space-y-4">
         {visible.map((item, idx) => {
           const widthPct = Math.max(6, Math.round((item.count / maxCount) * 100));
+          const rowDelay = timings.beat2DelaySec + idx * rowStagger;
+          const rowDuration = Math.max(
+            0.4,
+            timings.beat2AnimDurationSec - idx * rowStagger,
+          );
           if (isSubway) {
             const stationUpper = cleanSubwayStationUpper(item.label);
             const lineNums = showSubwayBadges
@@ -444,9 +693,27 @@ function buildRankedListSlide({
                       idx === 0 ? 'text-[#B8522E]' : 'text-[#141415]',
                     )}
                   >
-                    {item.count.toLocaleString('en-CA')}{' '}
+                    <AnimatedNumber
+                      value={item.count}
+                      delay={rowDelay}
+                      duration={rowDuration}
+                      sound={idx === 0}
+                      immediate
+                      mono={false}
+                      replayKey={slideRunKey}
+                    />{' '}
                     <span className="text-xs font-normal text-[#141415]/55">
-                      ({item.sharePct}%)
+                      (
+                      <AnimatedNumber
+                        value={item.sharePct}
+                        format="percent"
+                        delay={rowDelay}
+                        duration={rowDuration}
+                        immediate
+                        mono={false}
+                        replayKey={slideRunKey}
+                      />
+                      )
                     </span>
                   </span>
                 </div>
@@ -456,10 +723,18 @@ function buildRankedListSlide({
                     idx === 0 ? 'h-2.5' : 'h-2',
                   )}
                 >
-                  <div
-                    className="h-full rounded-full transition-[width] duration-700"
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{
+                      duration: prefersReducedMotion ? 0 : rowDuration,
+                      delay: prefersReducedMotion ? 0 : rowDelay,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="h-full rounded-full"
                     style={{
                       width: `${widthPct}%`,
+                      transformOrigin: 'left center',
                       backgroundColor: barFills[idx] ?? 'rgba(20,20,21,0.45)',
                     }}
                   />
@@ -499,7 +774,15 @@ function buildRankedListSlide({
                     idx === 0 ? 'text-[#B8522E]' : 'text-[#141415]',
                   )}
                 >
-                  {item.count.toLocaleString('en-CA')}{' '}
+                  <AnimatedNumber
+                    value={item.count}
+                    delay={rowDelay}
+                    duration={rowDuration}
+                    sound={idx === 0}
+                    immediate
+                    mono={false}
+                    replayKey={slideRunKey}
+                  />{' '}
                   {item.count === 1 ? 'tap' : 'taps'}
                 </span>
               </div>
@@ -509,10 +792,18 @@ function buildRankedListSlide({
                   idx === 0 ? 'h-2.5' : 'h-2',
                 )}
               >
-                <div
-                  className="h-full rounded-full transition-[width] duration-700"
+                <motion.div
+                  initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{
+                    duration: prefersReducedMotion ? 0 : rowDuration,
+                    delay: prefersReducedMotion ? 0 : rowDelay,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  className="h-full rounded-full"
                   style={{
                     width: `${widthPct}%`,
+                    transformOrigin: 'left center',
                     backgroundColor: barFills[idx] ?? 'rgba(20,20,21,0.45)',
                   }}
                 />
@@ -632,6 +923,17 @@ export function WrappedSlideshow({
   const currentSlide: WrappedSlideMeta | undefined = slides[safeIndex];
   const activeAccent = currentSlide?.accentColor ?? '#155748';
   const activeSecondary = currentSlide?.secondaryColor ?? '#B5D36A';
+  const activeSlideDurationMs = currentSlide
+    ? getSlideDurationMs(currentSlide, durationSec)
+    : durationSec * 1000;
+  const slideTimings = useMemo(
+    () =>
+      getSlideAnimationTimings(
+        currentSlide ?? { isFlair: false },
+        activeSlideDurationMs,
+      ),
+    [currentSlide, activeSlideDurationMs],
+  );
   const periodCopy = useMemo(
     () => getPeriodCopyParts(effectivePeriod),
     [effectivePeriod],
@@ -839,6 +1141,29 @@ export function WrappedSlideshow({
     [visibleModes],
   );
 
+  const modePieSlices = useMemo<PieSliceSpec[]>(() => {
+    const totalModeTaps = Math.max(
+      1,
+      rankedModes.reduce((sum, m) => sum + m.taps, 0),
+    );
+    const out: PieSliceSpec[] = [];
+    let cursorRad = -Math.PI / 2;
+    for (let idx = 0; idx < rankedModes.length; idx += 1) {
+      const mode = rankedModes[idx];
+      const frac = mode.taps / totalModeTaps;
+      const start = cursorRad;
+      const end = start + frac * Math.PI * 2;
+      cursorRad = end;
+      out.push({
+        mode,
+        color: WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0',
+        start,
+        end,
+      });
+    }
+    return out;
+  }, [rankedModes]);
+
   function renderSlideBody() {
     if (!currentSlide) return null;
 
@@ -881,6 +1206,7 @@ export function WrappedSlideshow({
     const contentTopStyle = {
       paddingTop: `${tileLayout.contentTopPaddingPx}px`,
     };
+    const isReduced = Boolean(prefersReducedMotion);
 
     switch (currentSlide.id) {
       case 'taps':
@@ -899,7 +1225,8 @@ export function WrappedSlideshow({
               <AnimatedNumber
                 id="wrapped-total-taps"
                 value={summary.totalTaps}
-                duration={1.3}
+                duration={slideTimings.beat2AnimDurationSec}
+                delay={slideTimings.beat2DelaySec}
                 immediate
                 mono={false}
                 sound
@@ -935,11 +1262,6 @@ export function WrappedSlideshow({
         );
 
       case 'spend': {
-        const wholeDollars = Math.floor(summary.totalSpentCents / 100);
-        const centsPart = String(summary.totalSpentCents % 100).padStart(
-          2,
-          '0',
-        );
         const agencyNames = Array.from(
           new Set(
             summary.topAgencies
@@ -949,7 +1271,8 @@ export function WrappedSlideshow({
           ),
         );
         const agencyClause = formatEnglishList(agencyNames);
-        const isFiveDigitsOrMore = wholeDollars >= 10000;
+        const isFiveDigitsOrMore =
+          Math.floor(summary.totalSpentCents / 100) >= 10000;
 
         return (
           <div
@@ -962,32 +1285,26 @@ export function WrappedSlideshow({
             </p>
 
             <div className="wrapped-beat-2">
-              <div
+              <AnimatedNumber
                 id="wrapped-total-spent"
+                value={summary.totalSpentCents}
+                format="currency-cents"
+                duration={slideTimings.beat2AnimDurationSec}
+                delay={slideTimings.beat2DelaySec}
+                immediate
+                mono={false}
+                sound
+                replayKey={slideRunKey}
                 className={cn(
-                  'font-display leading-none font-black tracking-tight text-[#155748] tabular-nums',
+                  'font-display block leading-none font-black tracking-tight text-[#155748] tabular-nums',
                   isFiveDigitsOrMore
                     ? 'text-[56px] sm:text-[62px]'
                     : 'text-[66px] sm:text-[72px]',
                 )}
-              >
-                <AnimatedNumber
-                  value={wholeDollars}
-                  format="currency-dollars"
-                  duration={1.3}
-                  immediate
-                  mono={false}
-                  sound
-                  replayKey={slideRunKey}
-                />
-                <span
-                  className={cn(
-                    isFiveDigitsOrMore ? 'text-[32px]' : 'text-[40px]',
-                  )}
-                >
-                  .{centsPart}
-                </span>
-              </div>
+                centsClassName={cn(
+                  isFiveDigitsOrMore ? 'text-[32px]' : 'text-[40px]',
+                )}
+              />
             </div>
 
             <p className="wrapped-beat-3 font-display text-xl leading-snug font-bold text-[#141415]/85">
@@ -1024,7 +1341,8 @@ export function WrappedSlideshow({
                 id="wrapped-free-transfers"
                 value={exactPct}
                 format="percent-1dp"
-                duration={1.3}
+                duration={slideTimings.beat2AnimDurationSec}
+                delay={slideTimings.beat2DelaySec}
                 immediate
                 mono={false}
                 sound
@@ -1094,7 +1412,15 @@ export function WrappedSlideshow({
                 {topMode.label}
               </div>
               <div className="font-display mt-1 text-3xl font-extrabold tracking-tight text-[#141415] tabular-nums">
-                {topMode.taps.toLocaleString('en-CA')}{' '}
+                <AnimatedNumber
+                  value={topMode.taps}
+                  duration={slideTimings.beat2AnimDurationSec}
+                  delay={slideTimings.beat2DelaySec}
+                  immediate
+                  mono={false}
+                  sound
+                  replayKey={slideRunKey}
+                />{' '}
                 {topMode.taps === 1 ? 'tap' : 'taps'}
               </div>
             </div>
@@ -1108,25 +1434,6 @@ export function WrappedSlideshow({
       }
 
       case 'modes': {
-        const totalModeTaps = Math.max(
-          1,
-          rankedModes.reduce((sum, m) => sum + m.taps, 0),
-        );
-        let cursorRad = -Math.PI / 2;
-        const slices = rankedModes.map((mode, idx) => {
-          const frac = mode.taps / totalModeTaps;
-          const start = cursorRad;
-          const sweep = frac * Math.PI * 2;
-          const end = start + sweep;
-          cursorRad = end;
-          return {
-            mode,
-            color: WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0',
-            start,
-            end,
-          };
-        });
-
         return (
           <div
             id="wrapped-mode-breakdown"
@@ -1140,81 +1447,51 @@ export function WrappedSlideshow({
 
             <div className="wrapped-beat-2 flex flex-col items-center">
               {rankedModes.length > 0 ? (
-                <svg
-                  viewBox="0 0 220 220"
-                  className="h-[200px] w-[200px] drop-shadow-[0_10px_22px_rgba(20,20,21,0.14)]"
-                  role="img"
-                  aria-label="Transit mode breakdown pie chart"
-                >
-                  {slices.length === 1 ? (
-                    <circle
-                      cx={110}
-                      cy={110}
-                      r={96}
-                      fill={slices[0].color}
-                      stroke="#F6F5F0"
-                      strokeWidth={3}
-                    >
-                      <title>
-                        {slices[0].mode.label}: {slices[0].mode.taps} taps (
-                        {slices[0].mode.sharePct}%)
-                      </title>
-                    </circle>
-                  ) : (
-                    slices.map((s) => (
-                      <path
-                        key={s.mode.id}
-                        d={buildPieSlicePath(110, 110, 96, s.start, s.end)}
-                        fill={s.color}
-                        stroke="#F6F5F0"
-                        strokeWidth={3}
-                        strokeLinejoin="round"
-                      >
-                        <title>
-                          {s.mode.label}: {s.mode.taps} taps ({s.mode.sharePct}%)
-                        </title>
-                      </path>
-                    ))
-                  )}
-                </svg>
+                <AnimatedPieChart
+                  slices={modePieSlices}
+                  delay={slideTimings.beat2DelaySec}
+                  duration={slideTimings.beat2AnimDurationSec}
+                  replayKey={slideRunKey}
+                  prefersReducedMotion={isReduced}
+                />
               ) : (
                 <p className="text-sm text-[#141415]/60">
                   No transit mode taps recorded in this period.
                 </p>
               )}
+            </div>
 
-              <div className="mt-5 w-full space-y-2">
-                {rankedModes.map((mode, idx) => {
-                  const swatchColor =
-                    WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0';
-                  return (
-                    <div
-                      key={mode.id}
-                      data-mode={mode.id}
-                      className="flex items-center justify-between text-sm"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className="h-3 w-3 shrink-0 rounded-xs"
-                          style={{ backgroundColor: swatchColor }}
-                          aria-hidden="true"
-                        />
-                        <span className="font-display font-extrabold text-[#141415]">
-                          {mode.label}
-                        </span>
-                      </div>
-                      <span className="font-wrapped-mono text-[#141415]/85 tabular-nums">
-                        <strong
-                          className={idx === 1 ? 'text-[#1B3B6F]' : undefined}
-                        >
-                          {mode.taps.toLocaleString('en-CA')}
-                        </strong>{' '}
-                        · {mode.sharePct}%
+            <div className="wrapped-beat-3 w-full space-y-2">
+              {rankedModes.map((mode, idx) => {
+                const swatchColor =
+                  WHITE_TILE_MODE_COLORS[idx] ?? '#D9E3F0';
+                return (
+                  <div
+                    key={mode.id}
+                    data-mode={mode.id}
+                    className="flex items-center justify-between text-sm"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-xs"
+                        style={{ backgroundColor: swatchColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-display font-extrabold text-[#141415]">
+                        {mode.label}
                       </span>
                     </div>
-                  );
-                })}
-              </div>
+                    <span className="font-wrapped-mono text-[#141415]/85 tabular-nums">
+                      <strong
+                        className={idx === 1 ? 'text-[#1B3B6F]' : undefined}
+                      >
+                        {mode.taps.toLocaleString('en-CA')}
+                      </strong>{' '}
+                      · {mode.sharePct}%
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         );
@@ -1241,6 +1518,8 @@ export function WrappedSlideshow({
               ),
               slideRunKey,
               contentTopPaddingPx: tileLayout.contentTopPaddingPx,
+              timings: slideTimings,
+              prefersReducedMotion: isReduced,
             })}
           </div>
         );
@@ -1284,6 +1563,8 @@ export function WrappedSlideshow({
               ),
               slideRunKey,
               contentTopPaddingPx: tileLayout.contentTopPaddingPx,
+              timings: slideTimings,
+              prefersReducedMotion: isReduced,
             })}
           </div>
         );
@@ -1317,6 +1598,8 @@ export function WrappedSlideshow({
               ),
               slideRunKey,
               contentTopPaddingPx: tileLayout.contentTopPaddingPx,
+              timings: slideTimings,
+              prefersReducedMotion: isReduced,
             })}
           </div>
         );
@@ -1373,6 +1656,12 @@ export function WrappedSlideshow({
         }
 
         const fixedAnchorIndices = new Set([0, 6, 15, 19]);
+        const hourStaggerSpan =
+          hours.length > 1 ? slideTimings.beat2AnimDurationSec * 0.4 : 0;
+        const hourBarDuration = Math.max(
+          0.35,
+          slideTimings.beat2AnimDurationSec - hourStaggerSpan,
+        );
 
         return (
           <div
@@ -1400,13 +1689,21 @@ export function WrappedSlideshow({
                     : '—'}
                 </span>
                 <span className="font-wrapped-mono text-sm font-bold text-[#141415]/75 tabular-nums">
-                  {summary.peakHourTrips.toLocaleString('en-CA')}{' '}
+                  <AnimatedNumber
+                    value={summary.peakHourTrips}
+                    duration={slideTimings.beat2AnimDurationSec}
+                    delay={slideTimings.beat2DelaySec}
+                    immediate
+                    mono={false}
+                    sound
+                    replayKey={slideRunKey}
+                  />{' '}
                   {summary.peakHourTrips === 1 ? 'tap' : 'taps'}
                 </span>
               </div>
 
               <div className="flex h-44 items-end gap-[5px] border-b border-[#141415]/20 pb-2">
-                {hours.map((bucket) => {
+                {hours.map((bucket, idx) => {
                   const ratio = bucket.taps / maxHourTaps;
                   const heightPct =
                     bucket.taps === 0 ? 3 : Math.max(8, Math.round(ratio * 100));
@@ -1421,13 +1718,26 @@ export function WrappedSlideshow({
                     : isSecondary
                       ? '#B8522E'
                       : `rgba(20, 20, 21, ${bucket.taps === 0 ? 0.08 : opacity})`;
+                  const barDelay =
+                    slideTimings.beat2DelaySec +
+                    (hours.length > 1
+                      ? (idx / (hours.length - 1)) * hourStaggerSpan
+                      : 0);
 
                   return (
-                    <div
+                    <motion.div
                       key={bucket.hour}
-                      className="flex-1 rounded-t transition-[height] duration-500"
+                      initial={isReduced ? false : { scaleY: 0 }}
+                      animate={{ scaleY: 1 }}
+                      transition={{
+                        duration: isReduced ? 0 : hourBarDuration,
+                        delay: isReduced ? 0 : barDelay,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      className="flex-1 rounded-t"
                       style={{
                         height: `${heightPct}%`,
+                        transformOrigin: 'bottom center',
                         backgroundColor,
                       }}
                       title={`${bucket.range}: ${bucket.taps} ${bucket.taps === 1 ? 'tap' : 'taps'} (${bucket.sharePct}%)`}
@@ -1508,6 +1818,15 @@ export function WrappedSlideshow({
         const lateParts = summary.latestTap
           ? parseClockTimeParts(summary.latestTap.timeLabel)
           : null;
+        const hasBothEndpoints = Boolean(
+          summary.earliestTap && earlyParts && summary.latestTap && lateParts,
+        );
+        const earlyDuration = hasBothEndpoints
+          ? slideTimings.beat2AnimDurationSec / 2
+          : slideTimings.beat2AnimDurationSec;
+        const lateDelay =
+          slideTimings.beat2DelaySec +
+          (hasBothEndpoints ? earlyDuration : 0);
 
         return (
           <div
@@ -1523,9 +1842,15 @@ export function WrappedSlideshow({
               {summary.earliestTap && earlyParts ? (
                 <div>
                   <div className="flex items-baseline gap-2">
-                    <span className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums">
-                      {earlyParts.clock}
-                    </span>
+                    <AnimatedClockTime
+                      clock={earlyParts.clock}
+                      delay={slideTimings.beat2DelaySec}
+                      duration={earlyDuration}
+                      replayKey={slideRunKey}
+                      prefersReducedMotion={isReduced}
+                      sound
+                      className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums"
+                    />
                     {earlyParts.meridiem ? (
                       <span className="font-display text-2xl font-extrabold tracking-tight text-[#141415]">
                         {earlyParts.meridiem}
@@ -1540,15 +1865,45 @@ export function WrappedSlideshow({
               ) : null}
 
               {summary.earliestTap && summary.latestTap ? (
-                <div className="border-t border-[#141415]/15" />
+                <motion.div
+                  initial={isReduced ? false : { scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{
+                    duration: isReduced ? 0 : Math.max(0.25, earlyDuration * 0.3),
+                    delay: isReduced
+                      ? 0
+                      : slideTimings.beat2DelaySec + earlyDuration * 0.85,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  style={{ transformOrigin: 'left center' }}
+                  className="border-t border-[#141415]/15"
+                />
               ) : null}
 
               {summary.latestTap && lateParts ? (
-                <div>
+                <motion.div
+                  initial={
+                    isReduced || !hasBothEndpoints
+                      ? false
+                      : { opacity: 0, y: 12 }
+                  }
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: isReduced || !hasBothEndpoints ? 0 : 0.4,
+                    delay: isReduced || !hasBothEndpoints ? 0 : lateDelay,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                >
                   <div className="flex items-baseline gap-2">
-                    <span className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums">
-                      {lateParts.clock}
-                    </span>
+                    <AnimatedClockTime
+                      clock={lateParts.clock}
+                      delay={lateDelay}
+                      duration={earlyDuration}
+                      replayKey={slideRunKey}
+                      prefersReducedMotion={isReduced}
+                      sound
+                      className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums"
+                    />
                     {lateParts.meridiem ? (
                       <span className="font-display text-2xl font-extrabold tracking-tight text-[#141415]">
                         {lateParts.meridiem}
@@ -1559,7 +1914,7 @@ export function WrappedSlideshow({
                     {summary.latestTap.date} ·{' '}
                     {toShortLocationLabel(summary.latestTap.label)} · ET
                   </div>
-                </div>
+                </motion.div>
               ) : null}
             </div>
 
@@ -1603,6 +1958,12 @@ export function WrappedSlideshow({
         const leastFullName = summary.leastPopularMonth
           ? formatFullMonth(summary.leastPopularMonth.key, !isSingleYear)
           : null;
+        const monthStaggerSpan =
+          series.length > 1 ? slideTimings.beat2AnimDurationSec * 0.4 : 0;
+        const monthBarDuration = Math.max(
+          0.35,
+          slideTimings.beat2AnimDurationSec - monthStaggerSpan,
+        );
 
         return (
           <div
@@ -1625,16 +1986,29 @@ export function WrappedSlideshow({
                   {busiestFullName}
                 </span>
                 <span className="font-wrapped-mono shrink-0 text-sm font-bold text-[#141415]/75 tabular-nums">
-                  {summary.busiestMonth
-                    ? `${summary.busiestMonth.taps.toLocaleString('en-CA')} ${summary.busiestMonth.taps === 1 ? 'tap' : 'taps'}`
-                    : '—'}
+                  {summary.busiestMonth ? (
+                    <>
+                      <AnimatedNumber
+                        value={summary.busiestMonth.taps}
+                        duration={slideTimings.beat2AnimDurationSec}
+                        delay={slideTimings.beat2DelaySec}
+                        immediate
+                        mono={false}
+                        sound
+                        replayKey={slideRunKey}
+                      />{' '}
+                      {summary.busiestMonth.taps === 1 ? 'tap' : 'taps'}
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </span>
               </div>
 
               {series.length > 0 ? (
                 <>
                   <div className="flex h-44 items-end gap-2 border-b border-[#141415]/20 pb-2">
-                    {series.map((bar) => {
+                    {series.map((bar, idx) => {
                       const ratio = bar.taps / maxMonthTaps;
                       const heightPct =
                         bar.taps === 0
@@ -1645,12 +2019,25 @@ export function WrappedSlideshow({
                         0.58,
                         Math.max(0.18, +(0.15 + ratio * 0.42).toFixed(2)),
                       );
+                      const barDelay =
+                        slideTimings.beat2DelaySec +
+                        (series.length > 1
+                          ? (idx / (series.length - 1)) * monthStaggerSpan
+                          : 0);
                       return (
-                        <div
+                        <motion.div
                           key={bar.key}
-                          className="flex-1 rounded-t transition-[height] duration-500"
+                          initial={isReduced ? false : { scaleY: 0 }}
+                          animate={{ scaleY: 1 }}
+                          transition={{
+                            duration: isReduced ? 0 : monthBarDuration,
+                            delay: isReduced ? 0 : barDelay,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                          className="flex-1 rounded-t"
                           style={{
                             height: `${heightPct}%`,
+                            transformOrigin: 'bottom center',
                             backgroundColor: isBusiest
                               ? '#4E2647'
                               : `rgba(20, 20, 21, ${bar.taps === 0 ? 0.08 : opacity})`,
@@ -1714,6 +2101,7 @@ export function WrappedSlideshow({
           longestWordLen >= 10
             ? 'text-[42px] sm:text-[46px]'
             : 'text-[52px] sm:text-[56px]';
+        const personaDots = [true, true, true, false, true, false];
 
         return (
           <div
@@ -1735,12 +2123,27 @@ export function WrappedSlideshow({
                 className="mb-7 inline-grid grid-cols-2 gap-2.5"
                 aria-hidden="true"
               >
-                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
-                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
-                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
-                <span className="h-3.5 w-3.5 rounded-full bg-[#141415]/15" />
-                <span className="h-3.5 w-3.5 rounded-full bg-[#7A232B]" />
-                <span className="h-3.5 w-3.5 rounded-full bg-[#141415]/15" />
+                {personaDots.map((isRed, idx) => (
+                  <motion.span
+                    key={idx}
+                    initial={isReduced ? false : { scale: 0, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{
+                      duration: isReduced
+                        ? 0
+                        : Math.min(0.35, slideTimings.beat2AnimDurationSec * 0.14),
+                      delay: isReduced
+                        ? 0
+                        : slideTimings.beat2DelaySec +
+                          idx * (slideTimings.beat2AnimDurationSec * 0.065),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className={cn(
+                      'h-3.5 w-3.5 rounded-full',
+                      isRed ? 'bg-[#7A232B]' : 'bg-[#141415]/15',
+                    )}
+                  />
+                ))}
               </div>
 
               <h1
@@ -1750,9 +2153,40 @@ export function WrappedSlideshow({
                   headingSizeClass,
                 )}
               >
-                {line1}
-                <br />
-                <span className="text-[#7A232B]">{line2}</span>
+                <motion.span
+                  className="block"
+                  initial={isReduced ? false : { opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: isReduced
+                      ? 0
+                      : slideTimings.beat2AnimDurationSec * 0.32,
+                    delay: isReduced
+                      ? 0
+                      : slideTimings.beat2DelaySec +
+                        slideTimings.beat2AnimDurationSec * 0.38,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                >
+                  {line1}
+                </motion.span>
+                <motion.span
+                  className="block text-[#7A232B]"
+                  initial={isReduced ? false : { opacity: 0, y: 24, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{
+                    duration: isReduced
+                      ? 0
+                      : slideTimings.beat2AnimDurationSec * 0.35,
+                    delay: isReduced
+                      ? 0
+                      : slideTimings.beat2DelaySec +
+                        slideTimings.beat2AnimDurationSec * 0.65,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                >
+                  {line2}
+                </motion.span>
               </h1>
             </div>
 
@@ -1786,6 +2220,17 @@ export function WrappedSlideshow({
           : summary.topTrips[0]
             ? { label: 'Top Stop', value: toShortLocationLabel(summary.topTrips[0].label) }
             : null;
+        const fareAnimated = getCompactCadAnimatedProps(summary.totalSpentCents);
+        const savingsAnimated = getCompactCadAnimatedProps(
+          summary.estimatedTransferSavingsCents,
+        );
+        const metricTimings = [0, 0.06, 0.12, 0.18].map((frac) => {
+          const offset = slideTimings.beat2AnimDurationSec * frac;
+          return {
+            delay: slideTimings.beat2DelaySec + offset,
+            duration: Math.max(0.4, slideTimings.beat2AnimDurationSec - offset),
+          };
+        });
 
         return (
           <div
@@ -1801,7 +2246,15 @@ export function WrappedSlideshow({
             <div className="wrapped-beat-2 grid grid-cols-2 gap-x-6 gap-y-7">
               <div>
                 <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
-                  {summary.totalTaps.toLocaleString('en-CA')}
+                  <AnimatedNumber
+                    value={summary.totalTaps}
+                    duration={metricTimings[0].duration}
+                    delay={metricTimings[0].delay}
+                    immediate
+                    mono={false}
+                    sound
+                    replayKey={slideRunKey}
+                  />
                 </div>
                 <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
                   Total Taps
@@ -1810,7 +2263,15 @@ export function WrappedSlideshow({
 
               <div>
                 <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
-                  {formatWholeOrCompactCad(summary.totalSpentCents)}
+                  <AnimatedNumber
+                    value={fareAnimated.value}
+                    format={fareAnimated.format}
+                    duration={metricTimings[1].duration}
+                    delay={metricTimings[1].delay}
+                    immediate
+                    mono={false}
+                    replayKey={slideRunKey}
+                  />
                 </div>
                 <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
                   Fares Paid
@@ -1819,7 +2280,14 @@ export function WrappedSlideshow({
 
               <div>
                 <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
-                  {summary.freeTransferCount.toLocaleString('en-CA')}
+                  <AnimatedNumber
+                    value={summary.freeTransferCount}
+                    duration={metricTimings[2].duration}
+                    delay={metricTimings[2].delay}
+                    immediate
+                    mono={false}
+                    replayKey={slideRunKey}
+                  />
                 </div>
                 <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
                   Free Transfers
@@ -1828,9 +2296,15 @@ export function WrappedSlideshow({
 
               <div>
                 <div className="font-display text-[44px] leading-none font-black tracking-tight text-[#7A232B] tabular-nums sm:text-[48px]">
-                  {formatWholeOrCompactCad(
-                    summary.estimatedTransferSavingsCents,
-                  )}
+                  <AnimatedNumber
+                    value={savingsAnimated.value}
+                    format={savingsAnimated.format}
+                    duration={metricTimings[3].duration}
+                    delay={metricTimings[3].delay}
+                    immediate
+                    mono={false}
+                    replayKey={slideRunKey}
+                  />
                 </div>
                 <div className="font-display mt-1.5 text-lg font-bold text-[#141415]/75">
                   Transfer Savings
@@ -2071,11 +2545,7 @@ export function WrappedSlideshow({
           <StoryProgressBar
             slides={slides}
             currentIndex={safeIndex}
-            durationMs={
-              currentSlide
-                ? getSlideDurationMs(currentSlide, durationSec)
-                : durationSec * 1000
-            }
+            durationMs={activeSlideDurationMs}
             activeColor={activeAccent}
             isPaused={isPaused || controlsOpen}
             runKey={replayKey + slideRunKey}
@@ -2308,6 +2778,13 @@ export function WrappedSlideshow({
                 duration: prefersReducedMotion ? 0 : 0.24,
                 ease: [0.16, 1, 0.3, 1],
               }}
+              style={
+                {
+                  '--wrapped-beat-1-delay': `${slideTimings.beat1DelaySec}s`,
+                  '--wrapped-beat-2-delay': `${slideTimings.beat2DelaySec}s`,
+                  '--wrapped-beat-3-delay': `${slideTimings.beat3DelaySec}s`,
+                } as CSSProperties
+              }
               className="flex flex-1 flex-col"
             >
               {renderSlideBody()}

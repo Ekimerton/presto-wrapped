@@ -20,6 +20,7 @@ interface AnimatedNumberProps {
   mono?: boolean;
   replayKey?: number;
   className?: string;
+  centsClassName?: string;
   id?: string;
 }
 
@@ -46,6 +47,22 @@ function formatAnimatedValue(
   return Math.round(safe).toLocaleString('en-CA');
 }
 
+function formatSplitCurrencyCents(raw: number): {
+  dollars: string;
+  cents: string;
+} {
+  const safe = Number.isFinite(raw) ? raw : 0;
+  const totalCents = Math.round(safe);
+  const sign = totalCents < 0 ? '-' : '';
+  const absCents = Math.abs(totalCents);
+  const whole = Math.floor(absCents / 100);
+  const centsPadded = String(absCents % 100).padStart(2, '0');
+  return {
+    dollars: `${sign}$${whole.toLocaleString('en-CA')}`,
+    cents: `.${centsPadded}`,
+  };
+}
+
 export function AnimatedNumber({
   value,
   format = 'integer',
@@ -56,17 +73,24 @@ export function AnimatedNumber({
   mono = true,
   replayKey = 0,
   className,
+  centsClassName,
   id,
 }: AnimatedNumberProps) {
   const ref = useRef<HTMLSpanElement | null>(null);
+  const dollarsRef = useRef<HTMLSpanElement | null>(null);
+  const centsRef = useRef<HTMLSpanElement | null>(null);
   const isInView = useInView(ref, { once: true, amount: 0.25 });
   const prefersReducedMotion = useReducedMotion();
   const shouldAnimate = immediate || isInView;
+  const isSplitCents = format === 'currency-cents' && Boolean(centsClassName);
 
   const safeValue = Number.isFinite(value) ? value : 0;
   const motionVal = useMotionValue(prefersReducedMotion ? safeValue : 0);
   const [initialText] = useState<string>(() =>
     formatAnimatedValue(prefersReducedMotion ? safeValue : 0, format),
+  );
+  const [initialSplit] = useState<{ dollars: string; cents: string }>(() =>
+    formatSplitCurrencyCents(prefersReducedMotion ? safeValue : 0),
   );
 
   const prevValueRef = useRef<number>(0);
@@ -74,11 +98,25 @@ export function AnimatedNumber({
   const hasEnteredViewRef = useRef<boolean>(false);
 
   useEffect(() => {
+    function writeFormattedValue(rawVal: number) {
+      if (isSplitCents) {
+        const split = formatSplitCurrencyCents(rawVal);
+        if (dollarsRef.current) {
+          dollarsRef.current.textContent = split.dollars;
+        }
+        if (centsRef.current) {
+          centsRef.current.textContent = split.cents;
+        }
+        return;
+      }
+      if (ref.current) {
+        ref.current.textContent = formatAnimatedValue(rawVal, format);
+      }
+    }
+
     if (prefersReducedMotion) {
       motionVal.jump(safeValue);
-      if (ref.current) {
-        ref.current.textContent = formatAnimatedValue(safeValue, format);
-      }
+      writeFormattedValue(safeValue);
       prevValueRef.current = safeValue;
       prevReplayKeyRef.current = replayKey;
       return;
@@ -96,18 +134,22 @@ export function AnimatedNumber({
     const fromValue = isFirstEnter || isReplay ? 0 : prevValueRef.current;
     if (isFirstEnter || isReplay) {
       motionVal.jump(0);
-      if (ref.current) {
-        ref.current.textContent = formatAnimatedValue(0, format);
-      }
+      writeFormattedValue(0);
     }
 
     prevValueRef.current = safeValue;
 
+    let soundTimer: number | undefined;
     if (sound && fromValue !== safeValue) {
-      playCountCue(
-        Math.round(duration * 1000),
-        safeValue < fromValue ? 'back' : 'forward',
-      );
+      const cueDurationMs = Math.round(duration * 1000);
+      const cueDirection = safeValue < fromValue ? 'back' : 'forward';
+      if (delay > 0) {
+        soundTimer = window.setTimeout(() => {
+          playCountCue(cueDurationMs, cueDirection);
+        }, Math.round(delay * 1000));
+      } else {
+        playCountCue(cueDurationMs, cueDirection);
+      }
     }
 
     const controls = animate(motionVal, safeValue, {
@@ -115,23 +157,23 @@ export function AnimatedNumber({
       delay,
       ease: [0.25, 0.46, 0.45, 0.94],
       onUpdate: (latest) => {
-        if (ref.current) {
-          ref.current.textContent = formatAnimatedValue(latest, format);
-        }
+        writeFormattedValue(latest);
       },
       onComplete: () => {
-        if (ref.current) {
-          ref.current.textContent = formatAnimatedValue(safeValue, format);
-        }
+        writeFormattedValue(safeValue);
       },
     });
 
     return () => {
+      if (soundTimer !== undefined) {
+        window.clearTimeout(soundTimer);
+      }
       controls.stop();
     };
   }, [
     safeValue,
     format,
+    isSplitCents,
     duration,
     delay,
     sound,
@@ -140,6 +182,24 @@ export function AnimatedNumber({
     prefersReducedMotion,
     motionVal,
   ]);
+
+  if (isSplitCents) {
+    const displaySplit = prefersReducedMotion
+      ? formatSplitCurrencyCents(safeValue)
+      : initialSplit;
+    return (
+      <span
+        ref={ref}
+        id={id}
+        className={cn('tabular-nums', mono && 'font-mono', className)}
+      >
+        <span ref={dollarsRef}>{displaySplit.dollars}</span>
+        <span ref={centsRef} className={centsClassName}>
+          {displaySplit.cents}
+        </span>
+      </span>
+    );
+  }
 
   return (
     <span

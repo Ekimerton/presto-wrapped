@@ -1,10 +1,22 @@
 import type { WrappedSummary } from '@/wrappedStats.ts';
 
-export const DEFAULT_SLIDE_DURATION_SEC = 6;
-export const FLAIR_SLIDE_MAX_DURATION_MS = 2600;
+export const DEFAULT_SLIDE_DURATION_SEC = 10;
+export const FLAIR_SLIDE_MAX_DURATION_MS = 6000;
 export const MIN_SLIDE_DURATION_SEC = 2;
 export const MAX_SLIDE_DURATION_SEC = 30;
-export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds';
+export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds.v2';
+
+export const CONTENT_BEAT2_DELAY_SEC = 3;
+export const CONTENT_BEAT2_ANIM_DURATION_SEC = 3;
+export const CONTENT_BEAT3_DELAY_SEC = 6;
+export const FLAIR_BEAT2_DELAY_SEC = 3;
+
+export interface SlideAnimationTimings {
+  beat1DelaySec: number;
+  beat2DelaySec: number;
+  beat2AnimDurationSec: number;
+  beat3DelaySec: number;
+}
 
 export type WrappedSectionId =
   | 'fares'
@@ -122,6 +134,38 @@ export function getSlideDurationMs(
 ): number {
   const baseMs = clampSlideDurationSec(baseDurationSec) * 1000;
   return slide.isFlair ? Math.min(baseMs, FLAIR_SLIDE_MAX_DURATION_MS) : baseMs;
+}
+
+export function getSlideAnimationTimings(
+  slide: Pick<WrappedSlideMeta, 'isFlair'>,
+  durationMs: number,
+): SlideAnimationTimings {
+  const safeDurationMs = Math.max(500, durationMs);
+  if (slide.isFlair) {
+    const scale = Math.min(1, safeDurationMs / FLAIR_SLIDE_MAX_DURATION_MS);
+    const beat2DelaySec = +(FLAIR_BEAT2_DELAY_SEC * scale).toFixed(2);
+    const beat2AnimDurationSec = +(
+      (FLAIR_SLIDE_MAX_DURATION_MS / 1000 - FLAIR_BEAT2_DELAY_SEC) *
+      scale
+    ).toFixed(2);
+    return {
+      beat1DelaySec: 0,
+      beat2DelaySec,
+      beat2AnimDurationSec,
+      beat3DelaySec: beat2DelaySec,
+    };
+  }
+
+  const scale = Math.min(
+    1,
+    safeDurationMs / (DEFAULT_SLIDE_DURATION_SEC * 1000),
+  );
+  return {
+    beat1DelaySec: 0,
+    beat2DelaySec: +(CONTENT_BEAT2_DELAY_SEC * scale).toFixed(2),
+    beat2AnimDurationSec: +(CONTENT_BEAT2_ANIM_DURATION_SEC * scale).toFixed(2),
+    beat3DelaySec: +(CONTENT_BEAT3_DELAY_SEC * scale).toFixed(2),
+  };
 }
 
 export function loadSlideDurationSec(): number {

@@ -1835,15 +1835,18 @@
 }
 
 .wrapped-beat-1 {
-  animation: wrappedBeatIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both 0.05s;
+  animation: wrappedBeatIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both
+    var(--wrapped-beat-1-delay, 0s);
 }
 
 .wrapped-beat-2 {
-  animation: wrappedBeatIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both 0.4s;
+  animation: wrappedBeatIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both
+    var(--wrapped-beat-2-delay, 3s);
 }
 
 .wrapped-beat-3 {
-  animation: wrappedBeatIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both 0.75s;
+  animation: wrappedBeatIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both
+    var(--wrapped-beat-3-delay, 6s);
 }
 
 @media (prefers-reduced-motion: reduce) {

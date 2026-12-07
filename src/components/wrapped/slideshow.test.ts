@@ -7,6 +7,7 @@ import {
   FLAIR_SLIDE_MAX_DURATION_MS,
   getNextSlideIndex,
   getPrevSlideIndex,
+  getSlideAnimationTimings,
   getSlideDurationMs,
   loadSlideDurationSec,
   saveSlideDurationSec,
@@ -99,15 +100,15 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
 }
 
 describe('slideshow helpers', () => {
-  it('clamps slide durations to 2..30s and defaults to 6s', () => {
-    expect(DEFAULT_SLIDE_DURATION_SEC).toBe(6);
-    expect(clampSlideDurationSec(6)).toBe(6);
+  it('clamps slide durations to 2..30s and defaults to 10s', () => {
+    expect(DEFAULT_SLIDE_DURATION_SEC).toBe(10);
+    expect(clampSlideDurationSec(10)).toBe(10);
     expect(clampSlideDurationSec(1)).toBe(2);
     expect(clampSlideDurationSec(-5)).toBe(2);
     expect(clampSlideDurationSec(45)).toBe(30);
     expect(clampSlideDurationSec(7.6)).toBe(8);
-    expect(clampSlideDurationSec(Number.NaN)).toBe(6);
-    expect(loadSlideDurationSec()).toBe(6);
+    expect(clampSlideDurationSec(Number.NaN)).toBe(10);
+    expect(loadSlideDurationSec()).toBe(10);
     expect(saveSlideDurationSec(12)).toBe(12);
   });
 
@@ -192,7 +193,7 @@ describe('slideshow helpers', () => {
     ]);
   });
 
-  it('caps flair slide durations while preserving full base duration on content slides', () => {
+  it('caps flair slide durations at 6s while preserving full base duration on content slides', () => {
     const slides = buildWrappedSlides(makeSummary());
     const flair = slides.find((s) => s.isFlair);
     const content = slides.find((s) => !s.isFlair);
@@ -200,10 +201,53 @@ describe('slideshow helpers', () => {
     expect(content).toBeDefined();
     if (!flair || !content) return;
 
-    expect(getSlideDurationMs(flair, 6)).toBe(FLAIR_SLIDE_MAX_DURATION_MS);
-    expect(getSlideDurationMs(flair, 2)).toBe(2000);
-    expect(getSlideDurationMs(content, 6)).toBe(6000);
+    expect(FLAIR_SLIDE_MAX_DURATION_MS).toBe(6000);
+    expect(getSlideDurationMs(flair, 10)).toBe(6000);
+    expect(getSlideDurationMs(flair, 15)).toBe(6000);
+    expect(getSlideDurationMs(flair, 4)).toBe(4000);
     expect(getSlideDurationMs(content, 10)).toBe(10000);
+    expect(getSlideDurationMs(content, 6)).toBe(6000);
+  });
+
+  it('computes beat delays and beat 2 animation durations accurately for content and flair slides', () => {
+    const slides = buildWrappedSlides(makeSummary());
+    const flair = slides.find((s) => s.isFlair);
+    const content = slides.find((s) => !s.isFlair);
+    expect(flair).toBeDefined();
+    expect(content).toBeDefined();
+    if (!flair || !content) return;
+
+    expect(getSlideAnimationTimings(content, 10000)).toEqual({
+      beat1DelaySec: 0,
+      beat2DelaySec: 3,
+      beat2AnimDurationSec: 3,
+      beat3DelaySec: 6,
+    });
+    expect(getSlideAnimationTimings(content, 15000)).toEqual({
+      beat1DelaySec: 0,
+      beat2DelaySec: 3,
+      beat2AnimDurationSec: 3,
+      beat3DelaySec: 6,
+    });
+    expect(getSlideAnimationTimings(content, 5000)).toEqual({
+      beat1DelaySec: 0,
+      beat2DelaySec: 1.5,
+      beat2AnimDurationSec: 1.5,
+      beat3DelaySec: 3,
+    });
+
+    expect(getSlideAnimationTimings(flair, 6000)).toEqual({
+      beat1DelaySec: 0,
+      beat2DelaySec: 3,
+      beat2AnimDurationSec: 3,
+      beat3DelaySec: 3,
+    });
+    expect(getSlideAnimationTimings(flair, 4000)).toEqual({
+      beat1DelaySec: 0,
+      beat2DelaySec: 2,
+      beat2AnimDurationSec: 2,
+      beat3DelaySec: 2,
+    });
   });
 
   it('advances and rewinds slide indices cleanly with wrapOnEnd option', () => {

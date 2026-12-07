@@ -122,10 +122,12 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
 
   function handleReplay() {
     setReplayKey((k) => k + 1);
-    playCountCue(2000, 'forward');
-    window.setTimeout(() => {
-      playRevealCue('subtle');
-    }, 2950);
+    if (viewMode === 'all') {
+      playCountCue(2000, 'forward');
+      window.setTimeout(() => {
+        playRevealCue('subtle');
+      }, 2950);
+    }
   }
 
   function handleToggleSound(checked: boolean) {
