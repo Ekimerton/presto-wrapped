@@ -416,16 +416,9 @@ describe('slideshow helpers', () => {
       4000,
       Math.round((4 + CONTENT_BEAT4_OFFSET_SEC) * 1000),
     ]);
-    expect(
-      getSlideTextRevealCueDelaysMs(earliestLatest, contentTimings, {
-        hasBothEndpoints: true,
-      }),
-    ).toEqual([0, 1000, 2500, 4000]);
-    expect(
-      getSlideTextRevealCueDelaysMs(earliestLatest, contentTimings, {
-        hasBothEndpoints: false,
-      }),
-    ).toEqual([0, 1000, 4000]);
+    expect(getSlideTextRevealCueDelaysMs(earliestLatest, contentTimings)).toEqual([
+      0, 1000, 4000,
+    ]);
     expect(getSlideTextRevealCueDelaysMs(persona, contentTimings)).toEqual([
       0, 2140, 2950, 4000,
     ]);

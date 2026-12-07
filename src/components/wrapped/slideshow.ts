@@ -187,7 +187,6 @@ export function getSlideTextRevealCueDelaysMs(
   timings: SlideAnimationTimings,
   options?: {
     prefersReducedMotion?: boolean;
-    hasBothEndpoints?: boolean;
   },
 ): number[] {
   if (slide.isFlair) {
@@ -208,16 +207,6 @@ export function getSlideTextRevealCueDelaysMs(
       Math.round((timings.beat3DelaySec + CONTENT_BEAT4_OFFSET_SEC) * 1000),
     );
     return [beat1Ms, beat2Ms, beat3Ms, beat4Ms];
-  }
-
-  if (slide.id === 'earliest-latest' && options?.hasBothEndpoints) {
-    const secondTapMs = Math.max(
-      0,
-      Math.round(
-        (timings.beat2DelaySec + timings.beat2AnimDurationSec / 2) * 1000,
-      ),
-    );
-    return [beat1Ms, beat2Ms, secondTapMs, beat3Ms];
   }
 
   if (slide.id === 'persona') {

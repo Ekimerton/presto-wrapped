@@ -136,7 +136,6 @@ export function StoryProgressBar({
             role="tab"
             aria-selected={isActive}
             aria-label={`Go to slide ${idx + 1}: ${slide.title}`}
-            data-cuelume-select
             onClick={() => onSelectSlide(idx)}
             className="group relative block flex-1 py-1.5 focus-visible:outline-2"
           >

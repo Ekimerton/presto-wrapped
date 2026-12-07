@@ -37,7 +37,6 @@ import {
   playCountTapCue,
   playCue,
   playMechTypeCue,
-  playRevealCue,
   playTtcDoorSound,
   preloadTtcDoorAudio,
   stopTtcDoorSounds,
@@ -983,15 +982,8 @@ export function WrappedSlideshow({
     if (!currentSlide) return '';
     return getSlideTextRevealCueDelaysMs(currentSlide, slideTimings, {
       prefersReducedMotion: Boolean(prefersReducedMotion),
-      hasBothEndpoints: Boolean(summary.earliestTap && summary.latestTap),
     }).join(',');
-  }, [
-    currentSlide,
-    prefersReducedMotion,
-    slideTimings,
-    summary.earliestTap,
-    summary.latestTap,
-  ]);
+  }, [currentSlide, prefersReducedMotion, slideTimings]);
   const periodCopy = useMemo(
     () => getPeriodCopyParts(effectivePeriod),
     [effectivePeriod],
@@ -1061,7 +1053,6 @@ export function WrappedSlideshow({
 
       if (isAuto && safeIndex >= slides.length - 1) {
         setIsPaused(true);
-        playRevealCue('subtle');
         return;
       }
 
@@ -1069,16 +1060,8 @@ export function WrappedSlideshow({
       setDirection(1);
       setSlideIndex(next);
       setIsPaused(false);
-      if (slides[next]?.id === 'finale') {
-        playRevealCue('normal');
-      } else if (
-        !slides[next]?.isFlair &&
-        !(isAuto && currentSlide?.isFlair)
-      ) {
-        playCue('navigate', { direction: 'forward', emphasis: 'subtle' });
-      }
     },
-    [currentSlide?.isFlair, safeIndex, slides],
+    [safeIndex, slides],
   );
 
   const goPrev = useCallback(() => {
@@ -1088,9 +1071,6 @@ export function WrappedSlideshow({
     if (safeIndex === 0) {
       setSlideRunKey((k) => k + 1);
       setDirection(-1);
-      if (!slides[0]?.isFlair) {
-        playCue('navigate', { direction: 'back', emphasis: 'subtle' });
-      }
       return;
     }
 
@@ -1098,9 +1078,6 @@ export function WrappedSlideshow({
     setDirection(-1);
     setSlideIndex(prev);
     setIsPaused(false);
-    if (!slides[prev]?.isFlair) {
-      playCue('navigate', { direction: 'back', emphasis: 'subtle' });
-    }
   }, [safeIndex, slides]);
 
   const jumpToSlide = useCallback(
@@ -1974,15 +1951,6 @@ export function WrappedSlideshow({
         const lateParts = summary.latestTap
           ? parseClockTimeParts(summary.latestTap.timeLabel)
           : null;
-        const hasBothEndpoints = Boolean(
-          summary.earliestTap && earlyParts && summary.latestTap && lateParts,
-        );
-        const earlyDuration = hasBothEndpoints
-          ? slideTimings.beat2AnimDurationSec / 2
-          : slideTimings.beat2AnimDurationSec;
-        const lateDelay =
-          slideTimings.beat2DelaySec +
-          (hasBothEndpoints ? earlyDuration : 0);
 
         return (
           <div
@@ -2001,7 +1969,7 @@ export function WrappedSlideshow({
                     <AnimatedClockTime
                       clock={earlyParts.clock}
                       delay={slideTimings.beat2DelaySec}
-                      duration={earlyDuration}
+                      duration={slideTimings.beat2AnimDurationSec}
                       replayKey={slideRunKey}
                       prefersReducedMotion={isReduced}
                       sound
@@ -2025,10 +1993,8 @@ export function WrappedSlideshow({
                   initial={isReduced ? false : { scaleX: 0 }}
                   animate={{ scaleX: 1 }}
                   transition={{
-                    duration: isReduced ? 0 : Math.max(0.25, earlyDuration * 0.3),
-                    delay: isReduced
-                      ? 0
-                      : slideTimings.beat2DelaySec + earlyDuration * 0.85,
+                    duration: isReduced ? 0 : 0.45,
+                    delay: isReduced ? 0 : slideTimings.beat2DelaySec,
                     ease: [0.22, 1, 0.36, 1],
                   }}
                   style={{ transformOrigin: 'left center' }}
@@ -2037,27 +2003,15 @@ export function WrappedSlideshow({
               ) : null}
 
               {summary.latestTap && lateParts ? (
-                <motion.div
-                  initial={
-                    isReduced || !hasBothEndpoints
-                      ? false
-                      : { opacity: 0, y: 12 }
-                  }
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    duration: isReduced || !hasBothEndpoints ? 0 : 0.4,
-                    delay: isReduced || !hasBothEndpoints ? 0 : lateDelay,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                >
+                <div>
                   <div className="flex items-baseline gap-2">
                     <AnimatedClockTime
                       clock={lateParts.clock}
-                      delay={lateDelay}
-                      duration={earlyDuration}
+                      delay={slideTimings.beat2DelaySec}
+                      duration={slideTimings.beat2AnimDurationSec}
                       replayKey={slideRunKey}
                       prefersReducedMotion={isReduced}
-                      sound
+                      sound={!summary.earliestTap || !earlyParts}
                       className="font-display text-[64px] leading-none font-black tracking-tight text-[#4E2647] tabular-nums"
                     />
                     {lateParts.meridiem ? (
@@ -2070,7 +2024,7 @@ export function WrappedSlideshow({
                     {summary.latestTap.date} ·{' '}
                     {toShortLocationLabel(summary.latestTap.label)} · ET
                   </div>
-                </motion.div>
+                </div>
               ) : null}
             </div>
 
@@ -2614,23 +2568,40 @@ export function WrappedSlideshow({
           />
         </header>
 
-        {/* Discreet in-card options trigger tucked neatly below the progress bar */}
+        {/* Mobile-only discreet pause/unpause trigger tucked neatly below the progress bar */}
+        <button
+          id="wrapped-mobile-play-pause-btn"
+          type="button"
+          data-no-slide-nav
+          aria-pressed={isPaused}
+          aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
+          onClick={togglePaused}
+          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/70 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:hidden"
+        >
+          {isPaused ? (
+            <Play className="size-3.5" />
+          ) : (
+            <Pause className="size-3.5" />
+          )}
+        </button>
+
+        {/* Desktop-only discreet options trigger tucked neatly below the progress bar */}
         <button
           type="button"
           data-no-slide-nav
           aria-expanded={controlsOpen}
           aria-label="Open slideshow controls"
           onClick={() => setControlsOpen((v) => !v)}
-          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7"
+          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 hidden size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7 sm:inline-flex"
         >
           <MoreHorizontal className="size-3.5" />
         </button>
 
-        {/* Discreet Controls Popover when opened via gear/more button */}
+        {/* Desktop-only Discreet Controls Popover when opened via more button */}
         {controlsOpen ? (
           <div
             data-no-slide-nav
-            className="absolute top-[calc(3rem+env(safe-area-inset-top,0px))] right-3 left-3 z-40 rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md sm:top-12"
+            className="absolute top-[calc(3rem+env(safe-area-inset-top,0px))] right-3 left-3 z-40 hidden rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md sm:top-12 sm:block"
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="font-display text-sm font-extrabold">
