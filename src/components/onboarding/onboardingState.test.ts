@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { WrappedSummary } from '@/wrappedStats.ts';
+import type { WrappedPeriodOption, WrappedSummary } from '@/wrappedStats.ts';
 import {
   buildReadyWhimsyCopy,
   buildSyncingWhimsyCopy,
   getOnboardingChecklistSteps,
   getOnboardingYearLabel,
+  resolveGetStartedPeriod,
 } from './onboardingState.ts';
 
 function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
@@ -65,6 +66,41 @@ describe('onboardingState helpers', () => {
     expect(getOnboardingYearLabel('last-12m', jan1EasternUtc)).toBe('2026');
     expect(getOnboardingYearLabel(null, dec31EasternUtc)).toBe('2025');
     expect(getOnboardingYearLabel(null, jan1EasternUtc)).toBe('2026');
+  });
+
+  it('resolves the Get Started period to the current Eastern year even before November, falling back to latest year or defaultPeriod', () => {
+    const april2026 = Date.parse('2026-04-15T16:00:00Z');
+    const dec31EasternUtc = Date.parse('2026-01-01T03:00:00Z');
+    const jan1EasternUtc = Date.parse('2026-01-01T06:00:00Z');
+
+    const with2026And2025: WrappedPeriodOption[] = [
+      { id: 'last-12m', label: 'Past 12 Months', tripCount: 40 },
+      { id: 'year:2026', label: '2026', tripCount: 15 },
+      { id: 'year:2025', label: '2025', tripCount: 25 },
+      { id: 'all', label: 'All Time', tripCount: 40 },
+    ];
+    expect(resolveGetStartedPeriod(with2026And2025, 'year:2025', april2026)).toBe(
+      'year:2026',
+    );
+    expect(
+      resolveGetStartedPeriod(with2026And2025, 'year:2025', dec31EasternUtc),
+    ).toBe('year:2025');
+    expect(
+      resolveGetStartedPeriod(with2026And2025, 'year:2025', jan1EasternUtc),
+    ).toBe('year:2026');
+
+    const only2024: WrappedPeriodOption[] = [
+      { id: 'last-12m', label: 'Past 12 Months', tripCount: 0 },
+      { id: 'year:2024', label: '2024', tripCount: 12 },
+      { id: 'all', label: 'All Time', tripCount: 12 },
+    ];
+    expect(resolveGetStartedPeriod(only2024, 'all', april2026)).toBe('year:2024');
+
+    const onlyAllTime: WrappedPeriodOption[] = [
+      { id: 'last-12m', label: 'Past 12 Months', tripCount: 0 },
+      { id: 'all', label: 'All Time', tripCount: 0 },
+    ];
+    expect(resolveGetStartedPeriod(onlyAllTime, 'all', april2026)).toBe('all');
   });
 
   it('builds syncing whimsy copy for demo mode, loaded counts, progress message, and default fallback', () => {

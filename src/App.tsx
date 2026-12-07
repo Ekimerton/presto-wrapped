@@ -5,24 +5,18 @@ import {
   SyncClientError,
   syncPresto,
 } from './apiClient.ts';
-import { ActivityList } from './components/ActivityList.tsx';
-import { CardStrip } from './components/CardStrip.tsx';
-import { FilterBar, type CategoryFilter } from './components/FilterBar.tsx';
-import { Header } from './components/Header.tsx';
 import { ConnectSignInScreen } from './components/onboarding/ConnectSignInScreen.tsx';
 import {
   getOnboardingYearLabel,
-  type OnboardingPhase,
+  resolveGetStartedPeriod,
 } from './components/onboarding/onboardingState.ts';
 import { SyncReadyScreen } from './components/onboarding/SyncReadyScreen.tsx';
-import { SettingsModal } from './components/SettingsModal.tsx';
-import { StatsStrip } from './components/StatsStrip.tsx';
-import { SyncForm } from './components/SyncForm.tsx';
 import { WrappedView } from './components/WrappedView.tsx';
 import { createDemoDataset } from './demoData.ts';
 import {
   initSoundBindings,
   preloadTtcDoorAudio,
+  stopTtcDoorSounds,
   unlockTtcDoorAudio,
 } from './lib/sound.ts';
 import {
@@ -31,41 +25,41 @@ import {
   mergeDatasets,
   saveStoredDataset,
 } from './storage.ts';
-import type {
-  DateWindow,
-  StoredDataset,
-  SyncProgressEvent,
-  SyncResponse,
-} from './types.ts';
+import type { StoredDataset, SyncProgressEvent } from './types.ts';
 import {
   computeWrappedSummary,
+  getAvailableWrappedPeriods,
   getDefaultWrappedPeriod,
+  type WrappedPeriod,
 } from './wrappedStats.ts';
 
-interface OnboardingState {
+interface SyncSessionState {
   mode: 'real' | 'demo';
-  phase: OnboardingPhase;
   progress: SyncProgressEvent | null;
   demoStep: number;
 }
 
-function formatSyncTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('en-CA', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(date);
-}
-
-function getInitialViewFromLocation(): 'history' | 'wrapped' {
-  if (typeof window === 'undefined') return 'history';
-  return window.location.pathname === '/wrapped' ||
-    window.location.hash === '#wrapped'
-    ? 'wrapped'
-    : 'history';
+function getInitialRouteFromLocation(): {
+  view: 'ready' | 'wrapped';
+  period: WrappedPeriod | null;
+} {
+  if (typeof window === 'undefined') {
+    return { view: 'ready', period: null };
+  }
+  const isWrapped =
+    window.location.pathname === '/wrapped' || window.location.hash === '#wrapped';
+  if (!isWrapped) {
+    return { view: 'ready', period: null };
+  }
+  const rawPeriod = new URLSearchParams(window.location.search).get('period');
+  if (
+    rawPeriod === 'all' ||
+    rawPeriod === 'last-12m' ||
+    (rawPeriod !== null && /^year:\d{4}$/.test(rawPeriod))
+  ) {
+    return { view: 'wrapped', period: rawPeriod as WrappedPeriod };
+  }
+  return { view: 'wrapped', period: null };
 }
 
 export function App() {
@@ -75,17 +69,14 @@ export function App() {
   const [proxyBaseUrl, setProxyBaseUrl] = useState<string>(() =>
     loadProxyUrl(),
   );
-  const [selectedCardId, setSelectedCardId] = useState<string>('all');
-  const [activeView, setActiveView] = useState<'history' | 'wrapped'>(
-    getInitialViewFromLocation,
+  const [syncSession, setSyncSession] = useState<SyncSessionState | null>(null);
+  const [activeView, setActiveView] = useState<'ready' | 'wrapped'>(
+    () => getInitialRouteFromLocation().view,
   );
-  const [category, setCategory] = useState<CategoryFilter>('all');
-  const [dateWindow, setDateWindow] = useState<DateWindow>('all');
-  const [query, setQuery] = useState<string>('');
-  const [syncModalOpen, setSyncModalOpen] = useState<boolean>(false);
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [wrappedPeriodOverride, setWrappedPeriodOverride] =
+    useState<WrappedPeriod | null>(() => getInitialRouteFromLocation().period);
+  const [wrappedLaunchKey, setWrappedLaunchKey] = useState<number>(0);
   const [referenceNow, setReferenceNow] = useState<number>(() => Date.now());
-  const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
   const [connectEmail, setConnectEmail] = useState<string>('');
   const [connectError, setConnectError] = useState<string | null>(null);
 
@@ -99,14 +90,15 @@ export function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const isDarkOnboarding = Boolean(onboarding || !dataset);
+    const isDarkScreen =
+      syncSession !== null || !dataset || activeView !== 'wrapped';
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', isDarkOnboarding ? '#141415' : '#F6F5F0');
-  }, [onboarding, dataset]);
+      ?.setAttribute('content', isDarkScreen ? '#141415' : '#F6F5F0');
+  }, [activeView, dataset, syncSession]);
 
   useEffect(() => {
-    if (onboarding?.mode !== 'demo' || onboarding.phase !== 'syncing') return;
+    if (syncSession?.mode !== 'demo') return;
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -115,46 +107,70 @@ export function App() {
 
     if (prefersReducedMotion) {
       const doneTimer = window.setTimeout(() => {
-        setOnboarding((prev) =>
-          prev && prev.mode === 'demo'
-            ? { ...prev, phase: 'ready', demoStep: 3 }
-            : prev,
-        );
+        setActiveView('ready');
+        setSyncSession(null);
       }, 80);
       return () => window.clearTimeout(doneTimer);
     }
 
     const midTimer = window.setTimeout(() => {
-      setOnboarding((prev) =>
-        prev && prev.mode === 'demo' && prev.phase === 'syncing'
-          ? { ...prev, demoStep: 1 }
-          : prev,
+      setSyncSession((prev) =>
+        prev && prev.mode === 'demo' ? { ...prev, demoStep: 1 } : prev,
       );
     }, 320);
 
     const readyTimer = window.setTimeout(() => {
-      setOnboarding((prev) =>
-        prev && prev.mode === 'demo'
-          ? { ...prev, phase: 'ready', demoStep: 3 }
-          : prev,
-      );
+      setActiveView('ready');
+      setSyncSession(null);
     }, 680);
 
     return () => {
       window.clearTimeout(midTimer);
       window.clearTimeout(readyTimer);
     };
-  }, [onboarding?.mode, onboarding?.phase]);
+  }, [syncSession?.mode]);
 
-  const navigateView = useCallback((next: 'history' | 'wrapped') => {
-    if (next === 'wrapped') {
-      unlockTtcDoorAudio();
-    }
-    setActiveView(next);
+  const launchWrapped = useCallback((period: WrappedPeriod) => {
+    unlockTtcDoorAudio();
+    setWrappedPeriodOverride(period);
+    setWrappedLaunchKey((k) => k + 1);
+    setActiveView('wrapped');
     try {
-      const targetUrl = next === 'wrapped' ? '/wrapped' : '/';
-      if (window.location.pathname !== targetUrl) {
-        window.history.pushState({ view: next }, '', targetUrl);
+      const targetUrl =
+        period === 'all' ? '/wrapped?period=all' : '/wrapped';
+      if (window.location.pathname + window.location.search !== targetUrl) {
+        window.history.pushState({ view: 'wrapped', period }, '', targetUrl);
+      }
+    } catch {
+      // Ignore history errors in restricted frames
+    }
+    window.scrollTo(0, 0);
+  }, []);
+
+  const exitToReady = useCallback(() => {
+    stopTtcDoorSounds();
+    setActiveView('ready');
+    try {
+      if (window.location.pathname + window.location.search !== '/') {
+        window.history.pushState({ view: 'ready' }, '', '/');
+      }
+    } catch {
+      // Ignore history errors in restricted frames
+    }
+    window.scrollTo(0, 0);
+  }, []);
+
+  const handleSignOut = useCallback(() => {
+    stopTtcDoorSounds();
+    clearStoredDataset();
+    setDataset(null);
+    setSyncSession(null);
+    setConnectError(null);
+    setWrappedPeriodOverride(null);
+    setActiveView('ready');
+    try {
+      if (window.location.pathname + window.location.search !== '/') {
+        window.history.pushState({ view: 'ready' }, '', '/');
       }
     } catch {
       // Ignore history errors in restricted frames
@@ -164,7 +180,14 @@ export function App() {
 
   useEffect(() => {
     function handlePopState() {
-      setActiveView(getInitialViewFromLocation());
+      const nextRoute = getInitialRouteFromLocation();
+      setWrappedPeriodOverride(nextRoute.period);
+      if (nextRoute.view === 'wrapped') {
+        setWrappedLaunchKey((k) => k + 1);
+      } else {
+        stopTtcDoorSounds();
+      }
+      setActiveView(nextRoute.view);
     }
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -172,39 +195,26 @@ export function App() {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        if (syncModalOpen || settingsOpen) {
-          setSyncModalOpen(false);
-          setSettingsOpen(false);
-        } else if (activeView === 'wrapped' && onboarding === null) {
-          navigateView('history');
-        }
+      if (
+        e.key === 'Escape' &&
+        dataset &&
+        syncSession === null &&
+        activeView === 'wrapped'
+      ) {
+        exitToReady();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeView, navigateView, onboarding, settingsOpen, syncModalOpen]);
+  }, [activeView, dataset, exitToReady, syncSession]);
 
   function handleSaveProxyUrl(nextUrl: string) {
     try {
       const normalized = saveProxyUrl(nextUrl);
       setProxyBaseUrl(normalized);
     } catch {
-      // SyncForm / SettingsModal / ConnectSignInScreen surfaces URL validation errors
+      // ConnectSignInScreen surfaces URL validation errors
     }
-  }
-
-  function handleSyncSuccess(incoming: SyncResponse) {
-    const merged = mergeDatasets(dataset, incoming, false);
-    setDataset(merged);
-    saveStoredDataset(merged);
-    setReferenceNow(Date.now());
-    setSelectedCardId(merged.cards.length === 1 ? merged.cards[0].dpan : 'all');
-    setCategory('all');
-    setDateWindow('all');
-    setQuery('');
-    setSyncModalOpen(false);
-    window.scrollTo(0, 0);
   }
 
   async function handleStartRealOnboardingSync(credentials: {
@@ -217,9 +227,9 @@ export function App() {
     handleSaveProxyUrl(credentials.proxyBaseUrl);
     preloadTtcDoorAudio();
     unlockTtcDoorAudio();
-    setOnboarding({
+    setActiveView('ready');
+    setSyncSession({
       mode: 'real',
-      phase: 'syncing',
       progress: { stage: 'auth', message: 'Signing in to PRESTO…' },
       demoStep: 0,
     });
@@ -231,7 +241,7 @@ export function App() {
         password: credentials.password,
         proxyBaseUrl: credentials.proxyBaseUrl,
         onProgress: (ev) => {
-          setOnboarding((prev) =>
+          setSyncSession((prev) =>
             prev ? { ...prev, progress: ev } : prev,
           );
         },
@@ -240,15 +250,10 @@ export function App() {
       setDataset(merged);
       saveStoredDataset(merged);
       setReferenceNow(Date.now());
-      setSelectedCardId(merged.cards.length === 1 ? merged.cards[0].dpan : 'all');
-      setCategory('all');
-      setDateWindow('all');
-      setQuery('');
-      setOnboarding((prev) =>
-        prev ? { ...prev, phase: 'ready' } : prev,
-      );
+      setActiveView('ready');
+      setSyncSession(null);
     } catch (err) {
-      setOnboarding(null);
+      setSyncSession(null);
       setConnectError(
         err instanceof SyncClientError
           ? err.message
@@ -265,115 +270,43 @@ export function App() {
     setDataset(demo);
     saveStoredDataset(demo);
     setReferenceNow(Date.now());
-    setSelectedCardId('all');
-    setCategory('all');
-    setDateWindow('all');
-    setQuery('');
-    setOnboarding({
+    setActiveView('ready');
+    setSyncSession({
       mode: 'demo',
-      phase: 'syncing',
       progress: null,
       demoStep: 0,
     });
     window.scrollTo(0, 0);
   }
 
-  function handleOnboardingGetStarted() {
-    unlockTtcDoorAudio();
-    setOnboarding(null);
-    navigateView('wrapped');
-  }
+  const nowDate = useMemo(() => new Date(referenceNow), [referenceNow]);
 
-  function handleClearLocalData() {
-    clearStoredDataset();
-    setDataset(null);
-    setOnboarding(null);
-    setConnectError(null);
-    navigateView('history');
-    setSelectedCardId('all');
-    setCategory('all');
-    setDateWindow('all');
-    setQuery('');
-  }
+  const availablePeriods = useMemo(
+    () => (dataset ? getAvailableWrappedPeriods(dataset.events, nowDate) : []),
+    [dataset, nowDate],
+  );
 
-  const effectiveSelectedCardId = useMemo(() => {
-    if (!dataset || dataset.cards.length === 0) return 'all';
-    if (dataset.cards.length === 1) return dataset.cards[0].dpan;
-    if (
-      selectedCardId === 'all' ||
-      dataset.cards.some((c) => c.dpan === selectedCardId)
-    ) {
-      return selectedCardId;
-    }
-    return 'all';
-  }, [dataset, selectedCardId]);
+  const defaultPeriod = useMemo(
+    () => (dataset ? getDefaultWrappedPeriod(dataset.events, nowDate) : 'all'),
+    [dataset, nowDate],
+  );
 
-  const cardScopedEvents = useMemo(() => {
-    if (!dataset) return [];
-    if (effectiveSelectedCardId === 'all') return dataset.events;
-    return dataset.events.filter((ev) => ev.cardId === effectiveSelectedCardId);
-  }, [dataset, effectiveSelectedCardId]);
+  const getStartedPeriod = useMemo(
+    () => resolveGetStartedPeriod(availablePeriods, defaultPeriod, referenceNow),
+    [availablePeriods, defaultPeriod, referenceNow],
+  );
 
-  const onboardingSummary = useMemo(() => {
-    if (onboarding?.phase !== 'ready' || !dataset) return null;
-    const nowDate = new Date(referenceNow);
-    const period = getDefaultWrappedPeriod(cardScopedEvents, nowDate);
-    return computeWrappedSummary(cardScopedEvents, period, nowDate);
-  }, [cardScopedEvents, dataset, onboarding?.phase, referenceNow]);
+  const readySummary = useMemo(() => {
+    if (!dataset || syncSession !== null) return null;
+    return computeWrappedSummary(dataset.events, getStartedPeriod, nowDate);
+  }, [dataset, getStartedPeriod, nowDate, syncSession]);
 
   const onboardingYearLabel = getOnboardingYearLabel(
-    onboardingSummary?.period ?? null,
+    dataset ? getStartedPeriod : null,
     referenceNow,
   );
 
-  const filteredEvents = useMemo(() => {
-    const cutoffMs =
-      dateWindow === '30d'
-        ? referenceNow - 30 * 86_400_000
-        : dateWindow === '90d'
-          ? referenceNow - 90 * 86_400_000
-          : null;
-    const trimmedQuery = query.trim().toLowerCase();
-
-    return cardScopedEvents.filter((ev) => {
-      if (category !== 'all' && ev.category !== category) {
-        return false;
-      }
-      if (cutoffMs !== null) {
-        const ts = Date.parse(ev.time);
-        if (!Number.isNaN(ts) && ts < cutoffMs) {
-          return false;
-        }
-      }
-      if (trimmedQuery) {
-        const haystack =
-          `${ev.location} ${ev.tapOnLocation ?? ''} ${ev.tapOffLocation ?? ''} ${ev.route ?? ''} ${ev.agency} ${ev.type} ${ev.cardNumber}`.toLowerCase();
-        if (!haystack.includes(trimmedQuery)) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [cardScopedEvents, category, dateWindow, query, referenceNow]);
-
-  const hasActiveFilters =
-    category !== 'all' || dateWindow !== 'all' || query.trim().length > 0;
-
-  if (onboarding !== null) {
-    return (
-      <SyncReadyScreen
-        phase={onboarding.phase}
-        mode={onboarding.mode}
-        yearLabel={onboardingYearLabel}
-        progress={onboarding.progress}
-        demoStep={onboarding.demoStep}
-        summary={onboardingSummary}
-        onGetStarted={handleOnboardingGetStarted}
-      />
-    );
-  }
-
-  if (!dataset) {
+  if (syncSession === null && !dataset) {
     return (
       <ConnectSignInScreen
         yearLabel={onboardingYearLabel}
@@ -387,223 +320,30 @@ export function App() {
     );
   }
 
-  if (activeView === 'wrapped') {
+  if (syncSession === null && dataset && activeView === 'wrapped') {
     return (
       <WrappedView
-        events={cardScopedEvents}
+        key={wrappedLaunchKey}
+        events={dataset.events}
         referenceNow={referenceNow}
-        onExit={() => navigateView('history')}
+        initialPeriod={wrappedPeriodOverride ?? getStartedPeriod}
+        onExit={exitToReady}
       />
     );
   }
 
   return (
-    <div className="app-shell">
-      <Header
-        hasDataset
-        isDemo={Boolean(dataset.isDemo)}
-        onOpenSync={() => setSyncModalOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
-
-      <main className="main-content shell-inner">
-        <section aria-labelledby="history-heading">
-          {dataset.isDemo ? (
-            <div className="alert alert-demo" role="status">
-              <span>
-                Viewing <strong>sample Toronto commuter trips</strong>. Your real
-                card is not connected yet.
-              </span>
-              <button
-                id="demo-connect-real-btn"
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setSyncModalOpen(true)}
-              >
-                Connect real card
-              </button>
-            </div>
-          ) : null}
-
-            {!dataset.isDemo &&
-            (dataset.meta?.warnings?.length || dataset.meta?.hasMore) ? (
-              <div className="alert alert-info" role="status" id="sync-meta-alert">
-                <span>
-                  {dataset.meta?.warnings?.length
-                    ? dataset.meta.warnings.join(' ')
-                    : `Loaded the most recent ${dataset.events.length} events (sync cap reached).`}
-                </span>
-              </div>
-            ) : null}
-
-            {!dataset.isDemo && dataset.meta?.locationDiagnostics?.length ? (
-              <details className="diag-details" id="location-diagnostics">
-                <summary>Station lookup diagnostics</summary>
-                <ul className="diag-list mono">
-                  {dataset.meta.locationDiagnostics.map((entry) => (
-                    <li key={entry}>{entry}</li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-
-            <div className="history-topbar">
-              <h1 className="history-heading" id="history-heading">
-                Trip History
-              </h1>
-              <span className="sync-meta">
-                Synced {formatSyncTime(dataset.syncedAt)}
-              </span>
-            </div>
-
-            <CardStrip
-              cards={dataset.cards}
-              selectedCardId={effectiveSelectedCardId}
-              onSelectCard={setSelectedCardId}
-            />
-
-            <div className="view-tabs" role="tablist" aria-label="View mode">
-              <button
-                id="tab-history"
-                type="button"
-                role="tab"
-                className="view-tab"
-                data-cuelume-select
-                aria-selected
-                onClick={() => navigateView('history')}
-              >
-                Trip History
-              </button>
-              <button
-                id="tab-wrapped"
-                type="button"
-                role="tab"
-                className="view-tab"
-                data-cuelume-select
-                aria-selected={false}
-                onClick={() => navigateView('wrapped')}
-              >
-                PRESTO Wrapped
-              </button>
-            </div>
-
-            <StatsStrip events={filteredEvents} />
-
-            <FilterBar
-              category={category}
-              onCategoryChange={setCategory}
-              dateWindow={dateWindow}
-              onDateWindowChange={setDateWindow}
-              query={query}
-              onQueryChange={setQuery}
-            />
-
-            {dataset.events.length > 0 ? (
-              <div className="results-bar">
-                <span className="results-count">
-                  Showing {filteredEvents.length} of {dataset.events.length}{' '}
-                  events
-                </span>
-                {hasActiveFilters &&
-                filteredEvents.length < dataset.events.length ? (
-                  <button
-                    id="show-all-events-btn"
-                    type="button"
-                    className="results-reset-link"
-                    onClick={() => {
-                      setCategory('all');
-                      setDateWindow('all');
-                      setQuery('');
-                    }}
-                  >
-                    Show all
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-
-            <ActivityList
-              events={filteredEvents}
-              hasActiveFilters={hasActiveFilters}
-              onResetFilters={() => {
-                setCategory('all');
-                setDateWindow('all');
-                setQuery('');
-              }}
-            />
-          </section>
-      </main>
-
-      <footer className="app-footer">
-        <div className="shell-inner footer-inner">
-          <span>
-            Unofficial PRESTO history viewer • Not affiliated with Metrolinx or
-            PRESTO.
-          </span>
-          <span>
-            Hosted cleanly on Cloudflare Pages &amp; Functions — zero databases,
-            zero credential retention.
-          </span>
-        </div>
-      </footer>
-
-      {syncModalOpen ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSyncModalOpen(false);
-          }}
-        >
-          <div
-            className="modal-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sync-modal-title"
-          >
-            <div className="modal-header">
-              <h2 className="modal-title" id="sync-modal-title">
-                {dataset?.isDemo
-                  ? 'Connect Your PRESTO Card'
-                  : 'Sync Latest Trips'}
-              </h2>
-              <button
-                id="close-sync-modal-btn"
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setSyncModalOpen(false)}
-                aria-label="Close sync modal"
-              >
-                Cancel
-              </button>
-            </div>
-
-            <SyncForm
-              proxyBaseUrl={proxyBaseUrl}
-              onProxyBaseUrlChange={handleSaveProxyUrl}
-              onSyncSuccess={handleSyncSuccess}
-              submitLabel={
-                dataset?.isDemo
-                  ? 'Fetch Real PRESTO History'
-                  : 'Pull & Merge Latest Trips'
-              }
-            />
-          </div>
-        </div>
-      ) : null}
-
-      {settingsOpen ? (
-        <SettingsModal
-          open={settingsOpen}
-          dataset={dataset}
-          filteredEvents={filteredEvents}
-          proxyBaseUrl={proxyBaseUrl}
-          onSaveProxyBaseUrl={handleSaveProxyUrl}
-          onClearLocalData={handleClearLocalData}
-          onClose={() => setSettingsOpen(false)}
-        />
-      ) : null}
-    </div>
+    <SyncReadyScreen
+      phase={syncSession !== null ? 'syncing' : 'ready'}
+      mode={syncSession ? syncSession.mode : dataset?.isDemo ? 'demo' : 'real'}
+      yearLabel={onboardingYearLabel}
+      progress={syncSession?.progress ?? null}
+      demoStep={syncSession ? syncSession.demoStep : 3}
+      summary={syncSession === null ? readySummary : null}
+      onGetStarted={() => launchWrapped(getStartedPeriod)}
+      onSeeAllTime={() => launchWrapped('all')}
+      onSwitchAccount={handleSignOut}
+    />
   );
 }
 

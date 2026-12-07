@@ -2472,7 +2472,7 @@ export function WrappedSlideshow({
                   className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#141415]/75 transition-colors hover:bg-[#141415]/8 hover:text-[#141415]"
                 >
                   <ArrowLeft className="size-3.5" />
-                  History
+                  Back
                 </button>
               ) : null}
             </div>
@@ -2498,12 +2498,12 @@ export function WrappedSlideshow({
               id="wrapped-exit-btn"
               type="button"
               data-cuelume-close
-              aria-label="Back to Trip History"
+              aria-label="Back to Get Started"
               onClick={onExit}
               className="font-display inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[#141415]/12 bg-[#F6F5F0] px-2.5 text-[11px] font-bold text-[#141415]/80 shadow-2xs transition-colors hover:bg-white hover:text-[#141415]"
             >
               <ArrowLeft className="size-3" />
-              History
+              Back
             </button>
           ) : null}
 
@@ -2870,7 +2870,7 @@ export function WrappedSlideshow({
                     className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
                   >
                     <ArrowLeft className="size-3" />
-                    History
+                    Back
                   </button>
                 ) : null}
               </div>

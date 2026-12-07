@@ -53,6 +53,7 @@ import { WrappedSlideshow } from './wrapped/WrappedSlideshow.tsx';
 interface WrappedViewProps {
   events: PrestoEvent[];
   referenceNow: number;
+  initialPeriod?: WrappedPeriod;
   onExit?: () => void;
 }
 
@@ -79,7 +80,12 @@ function MotionSection({
   );
 }
 
-export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) {
+export function WrappedView({
+  events,
+  referenceNow,
+  initialPeriod,
+  onExit,
+}: WrappedViewProps) {
   const nowDate = useMemo(() => new Date(referenceNow), [referenceNow]);
 
   const availablePeriods = useMemo(
@@ -92,8 +98,9 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
     [events, nowDate],
   );
 
-  const [selectedPeriod, setSelectedPeriod] =
-    useState<WrappedPeriod>(defaultPeriod);
+  const [selectedPeriod, setSelectedPeriod] = useState<WrappedPeriod>(
+    initialPeriod ?? defaultPeriod,
+  );
   const [viewMode, setViewMode] = useState<'slideshow' | 'all'>('slideshow');
   const [slideDurationSec, setSlideDurationSec] = useState<number>(() =>
     loadSlideDurationSec(),
@@ -164,11 +171,11 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                   variant="ghost"
                   size="sm"
                   data-cuelume-close
-                  aria-label="Back to Trip History"
+                  aria-label="Back to Get Started"
                   onClick={onExit}
                 >
                   <ArrowLeft className="size-3.5" />
-                  History
+                  Back
                 </Button>
               ) : null}
               <h1
@@ -300,12 +307,12 @@ export function WrappedView({ events, referenceNow, onExit }: WrappedViewProps) 
                       variant="ghost"
                       size="sm"
                       data-cuelume-close
-                      aria-label="Back to Trip History"
+                      aria-label="Back to Get Started"
                       onClick={onExit}
                       className="-ml-1.5 h-8 px-2 text-xs font-semibold"
                     >
                       <ArrowLeft className="size-3.5" />
-                      History
+                      Back
                     </Button>
                   ) : null}
                   <div>
