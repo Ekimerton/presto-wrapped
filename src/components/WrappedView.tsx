@@ -111,11 +111,11 @@ export function WrappedView({
   );
   const [soundTheme, setSoundThemeState] = useState(() => getSoundTheme());
 
-  const effectivePeriod: WrappedPeriod = availablePeriods.some(
-    (opt) => opt.id === selectedPeriod,
-  )
-    ? selectedPeriod
-    : defaultPeriod;
+  const effectivePeriod: WrappedPeriod =
+    selectedPeriod.startsWith('year:') ||
+    availablePeriods.some((opt) => opt.id === selectedPeriod)
+      ? selectedPeriod
+      : defaultPeriod;
 
   const summary = useMemo(
     () => computeWrappedSummary(events, effectivePeriod, nowDate),
@@ -145,6 +145,16 @@ export function WrappedView({
     preloadTtcDoorAudio();
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute(
+        'content',
+        summary.totalTaps === 0 ? '#141415' : '#F6F5F0',
+      );
+  }, [summary.totalTaps]);
+
   function handleToggleSound(checked: boolean) {
     setSoundEnabledState(checked);
     void setSoundEnabledPref(checked);
@@ -156,96 +166,85 @@ export function WrappedView({
   }
 
   if (summary.totalTaps === 0) {
+    const emptyYear = effectivePeriod.startsWith('year:')
+      ? effectivePeriod.slice(5)
+      : null;
+
     return (
       <MotionConfig reducedMotion="user">
         <div
-          className="flex min-h-dvh w-full flex-col justify-between bg-[radial-gradient(circle_at_50%_0%,#ffffff_0%,#f6f5f1_62%)] px-4 py-4 sm:px-8"
+          id="wrapped-empty-state"
+          className="min-h-dvh w-full bg-[#141415] sm:flex sm:items-center sm:justify-center sm:bg-[#0D0D0E] sm:px-4 sm:py-6"
           aria-labelledby="wrapped-heading"
         >
-          <header className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {onExit ? (
-                <Button
-                  id="wrapped-exit-btn"
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  data-cuelume-close
-                  aria-label="Back to Get Started"
-                  onClick={onExit}
-                >
-                  <ArrowLeft className="size-3.5" />
-                  Back
-                </Button>
-              ) : null}
-              <h1
-                id="wrapped-heading"
-                className="text-lg font-extrabold tracking-tight text-foreground"
+          <div className="font-wrapped-sans presto-dot-matrix relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#141415] text-white sm:h-[844px] sm:min-h-[844px] sm:w-[390px] sm:overflow-y-auto sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
+            {onExit ? (
+              <button
+                id="wrapped-exit-btn"
+                type="button"
+                data-cuelume-close
+                aria-label="Back to Get Started"
+                onClick={() => {
+                  stopTtcDoorSounds();
+                  onExit();
+                }}
+                className="font-display absolute top-[calc(1rem+env(safe-area-inset-top,0px))] left-5 z-10 inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-white/60 transition-colors hover:text-white sm:top-4"
               >
-                PRESTO Wrapped
-              </h1>
-            </div>
+                <ArrowLeft className="size-3.5" />
+                Back
+              </button>
+            ) : null}
 
-            <div
-              className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              role="group"
-              aria-label="Wrapped time period"
-            >
-              {availablePeriods.map((opt) => {
-                const active = effectivePeriod === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    id={`wrapped-period-${opt.id.replace(':', '-')}`}
-                    type="button"
-                    data-cuelume-select
-                    aria-pressed={active}
-                    onClick={() => setSelectedPeriod(opt.id)}
-                    className={cn(
-                      'relative shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
-                      active
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </header>
-
-          <main className="mx-auto flex w-full max-w-2xl flex-1 items-center justify-center py-8">
-            <Card
-              id="wrapped-empty-state"
-              className="w-full gap-3 py-8 text-center shadow-xs"
-            >
-              <CardContent className="flex flex-col items-center gap-2 px-4">
-                <h2 className="text-base font-bold text-foreground">
-                  No transit taps found for {summary.periodLabel}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Try switching to another year or All Time to view your transit
-                  stats.
+            <main className="flex flex-1 flex-col justify-between gap-8 px-6 pt-[calc(4rem+env(safe-area-inset-top,0px))] pb-[calc(2rem+env(safe-area-inset-bottom,0px))] sm:pt-16 sm:pb-8">
+              <div className="flex flex-1 flex-col justify-center">
+                <p className="font-wrapped-mono text-xs font-bold tracking-[0.2em] text-[#B5D36A] uppercase">
+                  {emptyYear ? `${emptyYear} WRAPPED` : 'PRESTO WRAPPED'}
                 </p>
+                <h1
+                  id="wrapped-heading"
+                  className="font-display mt-3 text-[34px] leading-tight font-black tracking-tight text-white"
+                >
+                  {emptyYear ? `No data found for ${emptyYear}` : 'No data found'}
+                </h1>
+                <p className="mt-3 text-[15px] leading-relaxed text-white/70">
+                  {emptyYear
+                    ? `We couldn’t find any PRESTO rides for ${emptyYear} on this card.`
+                    : 'We couldn’t find any PRESTO rides on this card.'}
+                </p>
+              </div>
+
+              <div>
                 {effectivePeriod !== 'all' ? (
-                  <Button
+                  <button
                     id="wrapped-switch-all-btn"
                     type="button"
-                    variant="secondary"
-                    size="sm"
                     data-cuelume-tap
-                    onClick={() => setSelectedPeriod('all')}
-                    className="mt-1"
+                    onClick={() => {
+                      unlockTtcDoorAudio();
+                      setSelectedPeriod('all');
+                    }}
+                    className="font-display presto-lime-glow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B5D36A] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C7E37D]"
                   >
-                    View All Time
-                  </Button>
+                    <span>Go to All-Time Wrapped</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                ) : onExit ? (
+                  <button
+                    id="wrapped-switch-all-btn"
+                    type="button"
+                    data-cuelume-close
+                    onClick={() => {
+                      stopTtcDoorSounds();
+                      onExit();
+                    }}
+                    className="font-display presto-lime-glow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B5D36A] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C7E37D]"
+                  >
+                    <span>Back to Start</span>
+                  </button>
                 ) : null}
-              </CardContent>
-            </Card>
-          </main>
-
-          <div className="h-6" aria-hidden="true" />
+              </div>
+            </main>
+          </div>
         </div>
       </MotionConfig>
     );

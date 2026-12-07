@@ -1,10 +1,6 @@
 import { getEasternDateParts } from '@/lib/easternTime.ts';
 import type { SyncProgressEvent } from '@/types.ts';
-import type {
-  WrappedPeriod,
-  WrappedPeriodOption,
-  WrappedSummary,
-} from '@/wrappedStats.ts';
+import type { WrappedPeriod, WrappedSummary } from '@/wrappedStats.ts';
 
 export type OnboardingPhase = 'syncing' | 'ready';
 export type OnboardingStepStatus = 'pending' | 'active' | 'done';
@@ -16,23 +12,9 @@ export interface OnboardingChecklistStep {
   badge: string;
 }
 
-export function resolveGetStartedPeriod(
-  availablePeriods: WrappedPeriodOption[],
-  defaultPeriod: WrappedPeriod,
-  referenceNow: number,
-): WrappedPeriod {
+export function resolveGetStartedPeriod(referenceNow: number): WrappedPeriod {
   const safeMs = Number.isFinite(referenceNow) ? referenceNow : Date.now();
-  const currentYearPeriod: WrappedPeriod = `year:${getEasternDateParts(new Date(safeMs)).year}`;
-  if (availablePeriods.some((opt) => opt.id === currentYearPeriod)) {
-    return currentYearPeriod;
-  }
-  const latestYearPeriod = availablePeriods.find((opt) =>
-    opt.id.startsWith('year:'),
-  );
-  if (latestYearPeriod) {
-    return latestYearPeriod.id;
-  }
-  return defaultPeriod;
+  return `year:${getEasternDateParts(new Date(safeMs)).year}`;
 }
 
 export function getOnboardingYearLabel(

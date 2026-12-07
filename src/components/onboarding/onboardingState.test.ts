@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WrappedPeriodOption, WrappedSummary } from '@/wrappedStats.ts';
+import type { WrappedSummary } from '@/wrappedStats.ts';
 import {
   buildReadyWhimsyCopy,
   buildSyncingWhimsyCopy,
@@ -68,39 +68,16 @@ describe('onboardingState helpers', () => {
     expect(getOnboardingYearLabel(null, jan1EasternUtc)).toBe('2026');
   });
 
-  it('resolves the Get Started period to the current Eastern year even before November, falling back to latest year or defaultPeriod', () => {
+  it('always resolves Get Started period to the current Eastern calendar year regardless of month or available rides', () => {
     const april2026 = Date.parse('2026-04-15T16:00:00Z');
+    const dec2026 = Date.parse('2026-12-07T05:00:00Z');
     const dec31EasternUtc = Date.parse('2026-01-01T03:00:00Z');
     const jan1EasternUtc = Date.parse('2026-01-01T06:00:00Z');
 
-    const with2026And2025: WrappedPeriodOption[] = [
-      { id: 'last-12m', label: 'Past 12 Months', tripCount: 40 },
-      { id: 'year:2026', label: '2026', tripCount: 15 },
-      { id: 'year:2025', label: '2025', tripCount: 25 },
-      { id: 'all', label: 'All Time', tripCount: 40 },
-    ];
-    expect(resolveGetStartedPeriod(with2026And2025, 'year:2025', april2026)).toBe(
-      'year:2026',
-    );
-    expect(
-      resolveGetStartedPeriod(with2026And2025, 'year:2025', dec31EasternUtc),
-    ).toBe('year:2025');
-    expect(
-      resolveGetStartedPeriod(with2026And2025, 'year:2025', jan1EasternUtc),
-    ).toBe('year:2026');
-
-    const only2024: WrappedPeriodOption[] = [
-      { id: 'last-12m', label: 'Past 12 Months', tripCount: 0 },
-      { id: 'year:2024', label: '2024', tripCount: 12 },
-      { id: 'all', label: 'All Time', tripCount: 12 },
-    ];
-    expect(resolveGetStartedPeriod(only2024, 'all', april2026)).toBe('year:2024');
-
-    const onlyAllTime: WrappedPeriodOption[] = [
-      { id: 'last-12m', label: 'Past 12 Months', tripCount: 0 },
-      { id: 'all', label: 'All Time', tripCount: 0 },
-    ];
-    expect(resolveGetStartedPeriod(onlyAllTime, 'all', april2026)).toBe('all');
+    expect(resolveGetStartedPeriod(april2026)).toBe('year:2026');
+    expect(resolveGetStartedPeriod(dec2026)).toBe('year:2026');
+    expect(resolveGetStartedPeriod(dec31EasternUtc)).toBe('year:2025');
+    expect(resolveGetStartedPeriod(jan1EasternUtc)).toBe('year:2026');
   });
 
   it('builds syncing whimsy copy for demo mode, loaded counts, progress message, and default fallback', () => {

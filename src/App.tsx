@@ -26,12 +26,7 @@ import {
   saveStoredDataset,
 } from './storage.ts';
 import type { StoredDataset, SyncProgressEvent } from './types.ts';
-import {
-  computeWrappedSummary,
-  getAvailableWrappedPeriods,
-  getDefaultWrappedPeriod,
-  type WrappedPeriod,
-} from './wrappedStats.ts';
+import { computeWrappedSummary, type WrappedPeriod } from './wrappedStats.ts';
 
 interface SyncSessionState {
   mode: 'real' | 'demo';
@@ -281,19 +276,9 @@ export function App() {
 
   const nowDate = useMemo(() => new Date(referenceNow), [referenceNow]);
 
-  const availablePeriods = useMemo(
-    () => (dataset ? getAvailableWrappedPeriods(dataset.events, nowDate) : []),
-    [dataset, nowDate],
-  );
-
-  const defaultPeriod = useMemo(
-    () => (dataset ? getDefaultWrappedPeriod(dataset.events, nowDate) : 'all'),
-    [dataset, nowDate],
-  );
-
   const getStartedPeriod = useMemo(
-    () => resolveGetStartedPeriod(availablePeriods, defaultPeriod, referenceNow),
-    [availablePeriods, defaultPeriod, referenceNow],
+    () => resolveGetStartedPeriod(referenceNow),
+    [referenceNow],
   );
 
   const readySummary = useMemo(() => {
