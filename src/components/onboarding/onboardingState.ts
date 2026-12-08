@@ -236,3 +236,53 @@ export function getOnboardingChecklistSteps(params: {
     },
   ];
 }
+
+export interface SyncCardFillTarget {
+  minProgress: number;
+  ceilingProgress: number;
+}
+
+export function getSyncCardFillTarget(params: {
+  phase: OnboardingPhase;
+  mode: 'real' | 'demo';
+  progress: SyncProgressEvent | null;
+  demoStep: number;
+}): SyncCardFillTarget {
+  const { phase, mode, progress, demoStep } = params;
+
+  if (phase === 'ready') {
+    return { minProgress: 1, ceilingProgress: 1 };
+  }
+
+  if (mode === 'demo') {
+    if (demoStep <= 0) {
+      return { minProgress: 0.14, ceilingProgress: 0.34 };
+    }
+    if (demoStep === 1) {
+      return { minProgress: 0.45, ceilingProgress: 0.72 };
+    }
+    return { minProgress: 0.78, ceilingProgress: 0.94 };
+  }
+
+  const stage = progress?.stage ?? 'auth';
+  if (!progress || stage === 'auth') {
+    return { minProgress: 0.12, ceilingProgress: 0.28 };
+  }
+  if (stage === 'cards') {
+    return { minProgress: 0.24, ceilingProgress: 0.38 };
+  }
+  if (stage === 'pages' || stage === 'backfill') {
+    const pageUnits =
+      progress.pagesFetched && progress.pagesFetched > 0
+        ? progress.pagesFetched
+        : (progress.eventsLoaded ?? 0) / 80;
+    const pageFactor = 1 - Math.exp(-Math.max(0, pageUnits) / 5);
+    const minProgress = Number((0.36 + pageFactor * 0.38).toFixed(3));
+    const ceilingProgress = Number(
+      Math.min(0.84, minProgress + 0.14).toFixed(3),
+    );
+    return { minProgress, ceilingProgress };
+  }
+
+  return { minProgress: 0.8, ceilingProgress: 0.95 };
+}

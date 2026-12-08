@@ -5,6 +5,7 @@ import {
   buildSyncingWhimsyCopy,
   getOnboardingChecklistSteps,
   getOnboardingYearLabel,
+  getSyncCardFillTarget,
   resolveGetStartedPeriod,
 } from './onboardingState.ts';
 
@@ -278,5 +279,68 @@ describe('onboardingState helpers', () => {
         badge: 'READY',
       },
     ]);
+  });
+
+  it('computes monotonic fill-in targets across real sync stages and demo steps', () => {
+    const auth = getSyncCardFillTarget({
+      phase: 'syncing',
+      mode: 'real',
+      progress: { stage: 'auth', message: 'Signing in...' },
+      demoStep: 0,
+    });
+    const cards = getSyncCardFillTarget({
+      phase: 'syncing',
+      mode: 'real',
+      progress: { stage: 'cards', message: 'Loading cards...' },
+      demoStep: 0,
+    });
+    const page1 = getSyncCardFillTarget({
+      phase: 'syncing',
+      mode: 'real',
+      progress: { stage: 'pages', message: 'Fetching', pagesFetched: 1, eventsLoaded: 80 },
+      demoStep: 0,
+    });
+    const page5 = getSyncCardFillTarget({
+      phase: 'syncing',
+      mode: 'real',
+      progress: { stage: 'pages', message: 'Fetching', pagesFetched: 5, eventsLoaded: 400 },
+      demoStep: 0,
+    });
+    const enrich = getSyncCardFillTarget({
+      phase: 'syncing',
+      mode: 'real',
+      progress: { stage: 'enrich', message: 'Resolving stops' },
+      demoStep: 0,
+    });
+    const ready = getSyncCardFillTarget({
+      phase: 'ready',
+      mode: 'real',
+      progress: null,
+      demoStep: 3,
+    });
+
+    expect(auth.minProgress).toBeGreaterThan(0);
+    expect(auth.minProgress).toBeLessThan(cards.minProgress);
+    expect(cards.minProgress).toBeLessThan(page1.minProgress);
+    expect(page1.minProgress).toBeLessThan(page5.minProgress);
+    expect(page5.minProgress).toBeLessThan(enrich.minProgress);
+    expect(enrich.minProgress).toBeLessThan(1);
+
+    for (const target of [auth, cards, page1, page5, enrich]) {
+      expect(target.minProgress).toBeLessThanOrEqual(target.ceilingProgress);
+      expect(target.ceilingProgress).toBeLessThan(1);
+    }
+
+    expect(ready).toEqual({ minProgress: 1, ceilingProgress: 1 });
+
+    const demo0 = getSyncCardFillTarget({ phase: 'syncing', mode: 'demo', progress: null, demoStep: 0 });
+    const demo1 = getSyncCardFillTarget({ phase: 'syncing', mode: 'demo', progress: null, demoStep: 1 });
+    const demo2 = getSyncCardFillTarget({ phase: 'syncing', mode: 'demo', progress: null, demoStep: 2 });
+    const demoReady = getSyncCardFillTarget({ phase: 'ready', mode: 'demo', progress: null, demoStep: 3 });
+
+    expect(demo0.minProgress).toBeLessThan(demo1.minProgress);
+    expect(demo1.minProgress).toBeLessThan(demo2.minProgress);
+    expect(demo2.ceilingProgress).toBeLessThan(1);
+    expect(demoReady).toEqual({ minProgress: 1, ceilingProgress: 1 });
   });
 });

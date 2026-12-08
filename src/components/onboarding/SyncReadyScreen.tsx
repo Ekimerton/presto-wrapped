@@ -6,6 +6,7 @@ import {
   buildReadyWhimsyCopy,
   buildSyncingWhimsyCopy,
   getOnboardingChecklistSteps,
+  getSyncCardFillTarget,
   type OnboardingPhase,
 } from './onboardingState.ts';
 import { UnwrappedPrestoCard } from './PrestoCardArt.tsx';
@@ -55,6 +56,17 @@ export function SyncReadyScreen({
     [phase, mode, progress, demoStep, summary, yearLabel],
   );
 
+  const fillTarget = useMemo(
+    () =>
+      getSyncCardFillTarget({
+        phase,
+        mode,
+        progress,
+        demoStep,
+      }),
+    [phase, mode, progress, demoStep],
+  );
+
   return (
     <MobilePhoneFrame
       backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
@@ -99,6 +111,7 @@ export function SyncReadyScreen({
           <UnwrappedPrestoCard
             yearLabel={yearLabel}
             isReady={isReady}
+            fillTarget={fillTarget}
             onClick={isReady ? onGetStarted : undefined}
             className="[@media(max-height:700px)]:max-w-[224px]"
           />
