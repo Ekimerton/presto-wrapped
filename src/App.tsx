@@ -5,12 +5,11 @@ import {
   SyncClientError,
   syncPresto,
 } from './apiClient.ts';
-import { ConnectSignInScreen } from './components/onboarding/ConnectSignInScreen.tsx';
 import {
   getOnboardingYearLabel,
   resolveGetStartedPeriod,
 } from './components/onboarding/onboardingState.ts';
-import { SyncReadyScreen } from './components/onboarding/SyncReadyScreen.tsx';
+import { OnboardingScreen } from './components/onboarding/OnboardingScreen.tsx';
 import { WrappedView } from './components/WrappedView.tsx';
 import {
   initSoundBindings,
@@ -236,19 +235,6 @@ export function App() {
     referenceNow,
   );
 
-  if (syncSession === null && !dataset) {
-    return (
-      <ConnectSignInScreen
-        yearLabel={onboardingYearLabel}
-        initialEmail={connectEmail}
-        proxyBaseUrl={proxyBaseUrl}
-        errorMessage={connectError}
-        onProxyBaseUrlChange={handleSaveProxyUrl}
-        onStartRealSync={handleStartRealOnboardingSync}
-      />
-    );
-  }
-
   if (syncSession === null && dataset && activeView === 'wrapped') {
     return (
       <WrappedView
@@ -262,13 +248,18 @@ export function App() {
   }
 
   return (
-    <SyncReadyScreen
-      phase={syncSession !== null ? 'syncing' : 'ready'}
-      mode={syncSession ? syncSession.mode : dataset?.isDemo ? 'demo' : 'real'}
+    <OnboardingScreen
+      mode={syncSession !== null ? 'syncing' : !dataset ? 'login' : 'ready'}
+      syncMode={syncSession ? syncSession.mode : dataset?.isDemo ? 'demo' : 'real'}
       yearLabel={onboardingYearLabel}
+      initialEmail={connectEmail}
+      proxyBaseUrl={proxyBaseUrl}
+      errorMessage={connectError}
       progress={syncSession?.progress ?? null}
       demoStep={3}
-      summary={syncSession === null ? readySummary : null}
+      summary={syncSession === null && dataset ? readySummary : null}
+      onProxyBaseUrlChange={handleSaveProxyUrl}
+      onStartRealSync={handleStartRealOnboardingSync}
       onGetStarted={() => launchWrapped(getStartedPeriod)}
       onSeeAllTime={() => launchWrapped('all')}
       onSwitchAccount={handleSignOut}

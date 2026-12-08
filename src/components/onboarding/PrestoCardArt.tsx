@@ -1,3 +1,4 @@
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useEffect, useId, useRef, useState } from 'react';
 import { cn } from '@/lib/utils.ts';
 import type { SyncCardFillTarget } from './onboardingState.ts';
@@ -123,93 +124,135 @@ function PrestoCardFace({
   );
 }
 
-interface WrappedPrestoCardProps {
-  yearLabel: string;
-  className?: string;
-}
+function SatinGiftBow() {
+  const idPrefix = useId();
+  const tailLeftGrad = `${idPrefix}-tail-l`;
+  const tailRightGrad = `${idPrefix}-tail-r`;
+  const innerCavGrad = `${idPrefix}-inner`;
+  const loopLeftGrad = `${idPrefix}-loop-l`;
+  const loopRightGrad = `${idPrefix}-loop-r`;
+  const knotGrad = `${idPrefix}-knot`;
 
-export function WrappedPrestoCard({
-  yearLabel,
-  className,
-}: WrappedPrestoCardProps) {
   return (
-    <div
-      className={cn(
-        'relative mx-auto w-full py-1 select-none',
-        className,
-      )}
+    <svg
+      viewBox="0 0 88 56"
+      className="pointer-events-none absolute -top-[14px] right-[14px] h-[54px] w-[84px] drop-shadow-[0_6px_10px_rgba(0,0,0,0.45)]"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      <div className="relative aspect-[564/354] w-full -rotate-[2deg]">
-        <div className="relative h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/15 shadow-[0_16px_32px_rgba(20,20,21,0.22)]">
-          <PrestoCardFace variant="filled" yearLabel={yearLabel} />
-        </div>
+      <defs>
+        <linearGradient id={tailLeftGrad} x1="0%" y1="0%" x2="30%" y2="100%">
+          <stop offset="0%" stopColor="#B8211B" />
+          <stop offset="55%" stopColor="#941612" />
+          <stop offset="100%" stopColor="#6B0E0B" />
+        </linearGradient>
+        <linearGradient id={tailRightGrad} x1="70%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#C12620" />
+          <stop offset="55%" stopColor="#961813" />
+          <stop offset="100%" stopColor="#6D0F0C" />
+        </linearGradient>
+        <linearGradient id={innerCavGrad} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#520907" />
+          <stop offset="100%" stopColor="#7C130F" />
+        </linearGradient>
+        <linearGradient id={loopLeftGrad} x1="15%" y1="0%" x2="85%" y2="100%">
+          <stop offset="0%" stopColor="#EC5D53" />
+          <stop offset="38%" stopColor="#CB2B24" />
+          <stop offset="100%" stopColor="#881410" />
+        </linearGradient>
+        <linearGradient id={loopRightGrad} x1="85%" y1="0%" x2="15%" y2="100%">
+          <stop offset="0%" stopColor="#EE6258" />
+          <stop offset="40%" stopColor="#CC2B24" />
+          <stop offset="100%" stopColor="#8A1510" />
+        </linearGradient>
+        <linearGradient id={knotGrad} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#E64F45" />
+          <stop offset="48%" stopColor="#BE231D" />
+          <stop offset="100%" stopColor="#861410" />
+        </linearGradient>
+      </defs>
 
-        {/* Lower dark green ribbon */}
-        <div
-          className="absolute top-[53%] -right-2.5 -left-2.5 z-10 flex h-[32px] -rotate-[1deg] items-center px-5 shadow-[0_4px_10px_rgba(20,20,21,0.28)]"
-          style={{
-            background: 'linear-gradient(90deg, #1F5647 0%, #17463A 100%)',
-          }}
-        >
-          <span className="font-wrapped-mono text-[11px] leading-none font-bold tracking-[0.14em] text-white uppercase">
-            {yearLabel} WRAPPED
-          </span>
-        </div>
+      {/* Descending V-notched ribbon tails */}
+      <path
+        d="M39 27 L21 51 L30 46.5 L34.5 53.5 L43.5 31 Z"
+        fill={`url(#${tailLeftGrad})`}
+      />
+      <path
+        d="M49 27 L67 51 L58 46.5 L53.5 53.5 L44.5 31 Z"
+        fill={`url(#${tailRightGrad})`}
+      />
 
-        {/* Upper festive crimson red ribbon */}
-        <div
-          className="absolute top-[35%] -right-2.5 -left-2.5 z-20 flex h-[34px] rotate-[8.5deg] items-center justify-between px-5 shadow-[0_6px_14px_rgba(20,20,21,0.34)]"
-          style={{
-            background: 'linear-gradient(90deg, #BA2E25 0%, #9E221A 100%)',
-          }}
-        >
-          <span className="font-wrapped-mono text-[11px] leading-none font-bold tracking-[0.14em] text-white uppercase">
-            UNWRAP YOUR YEAR
-          </span>
+      {/* Inner loop shadow cavities for 3D depth */}
+      <path
+        d="M39 22 C29 10, 12 10, 10.5 21.5 C9.5 31, 25 32.5, 39 26 Z"
+        fill={`url(#${innerCavGrad})`}
+      />
+      <path
+        d="M49 22 C59 10, 76 10, 77.5 21.5 C78.5 31, 63 32.5, 49 26 Z"
+        fill={`url(#${innerCavGrad})`}
+      />
 
-          <svg
-            viewBox="0 0 46 22"
-            className="h-[20px] w-[42px] shrink-0"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M19 11 C13 4, 2 4.5, 2.5 11 C2 17.5, 13 18, 19 11 Z"
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="2.1"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M27 11 C33 4, 44 4.5, 43.5 11 C44 17.5, 33 18, 27 11 Z"
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="2.1"
-              strokeLinejoin="round"
-            />
-            <rect
-              x="18.5"
-              y="6.5"
-              width="9"
-              height="9"
-              rx="2.5"
-              fill="#B8D270"
-              stroke="#141415"
-              strokeWidth="1.8"
-            />
-          </svg>
-        </div>
-      </div>
-    </div>
+      {/* Outer sculpted crimson silk wings */}
+      <path
+        d="M39 20.5 C29 3, 7.5 4.5, 6 19.5 C4.5 33, 24.5 36.5, 39 26.5 C27 28, 14 26, 15 20 C15.8 14.5, 28 15, 39 22 Z"
+        fill={`url(#${loopLeftGrad})`}
+      />
+      <path
+        d="M49 20.5 C59 3, 80.5 4.5, 82 19.5 C83.5 33, 63.5 36.5, 49 26.5 C61 28, 74 26, 73 20 C72.2 14.5, 60 15, 49 22 Z"
+        fill={`url(#${loopRightGrad})`}
+      />
+
+      {/* Delicate silk specular sheen highlights */}
+      <path
+        d="M11 15.5 C15 9.5, 27 9.5, 36.5 18.5"
+        stroke="rgba(255, 255, 255, 0.30)"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M77 15.5 C73 9.5, 61 9.5, 51.5 18.5"
+        stroke="rgba(255, 255, 255, 0.30)"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+
+      {/* Pinched center satin knot with side crease shading */}
+      <rect
+        x="37.5"
+        y="15.5"
+        width="13"
+        height="15"
+        rx="4"
+        fill={`url(#${knotGrad})`}
+      />
+      <path
+        d="M38.5 18 V28"
+        stroke="rgba(0, 0, 0, 0.25)"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M49.5 18 V28"
+        stroke="rgba(0, 0, 0, 0.25)"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M40.5 17.5 H47.5"
+        stroke="rgba(255, 255, 255, 0.32)"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
-interface UnwrappedPrestoCardProps {
+export interface OnboardingPrestoCardProps {
+  mode: 'login' | 'syncing' | 'ready';
   yearLabel: string;
-  isReady: boolean;
   fillTarget?: SyncCardFillTarget;
-  onClick?: () => void;
+  onUnwrapClick?: () => void;
   className?: string;
 }
 
@@ -225,50 +268,68 @@ const READY_FILL_TARGET: SyncCardFillTarget = {
 
 const READY_SETTLE_DURATION_MS = 420;
 
-export function UnwrappedPrestoCard({
+export function OnboardingPrestoCard({
+  mode,
   yearLabel,
-  isReady,
   fillTarget,
-  onClick,
+  onUnwrapClick,
   className,
-}: UnwrappedPrestoCardProps) {
-  const prefersReducedMotion =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}: OnboardingPrestoCardProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const isLogin = mode === 'login';
+  const isReady = mode === 'ready';
 
   const activeTarget = isReady
     ? READY_FILL_TARGET
     : (fillTarget ?? DEFAULT_SYNC_FILL_TARGET);
 
   const [displayProgress, setDisplayProgress] = useState<number>(() =>
-    isReady ? 1 : prefersReducedMotion ? activeTarget.minProgress : 0,
+    mode === 'syncing'
+      ? prefersReducedMotion
+        ? activeTarget.minProgress
+        : 0
+      : 1,
   );
 
   const progressRef = useRef<number>(
-    isReady ? 1 : prefersReducedMotion ? activeTarget.minProgress : 0,
+    mode === 'syncing'
+      ? prefersReducedMotion
+        ? activeTarget.minProgress
+        : 0
+      : 1,
   );
   const targetRef = useRef<SyncCardFillTarget>(activeTarget);
-  const wasReadyRef = useRef<boolean>(isReady);
+  const prevModeRef = useRef<'login' | 'syncing' | 'ready'>(mode);
 
   useEffect(() => {
     targetRef.current = activeTarget;
   }, [activeTarget]);
 
   useEffect(() => {
-    if (wasReadyRef.current && !isReady) {
+    const prevMode = prevModeRef.current;
+    if (mode === 'syncing' && prevMode !== 'syncing') {
       progressRef.current = prefersReducedMotion
         ? targetRef.current.minProgress
         : 0;
     }
-    wasReadyRef.current = isReady;
+    prevModeRef.current = mode;
 
     if (typeof window === 'undefined') return;
 
     let rafId = 0;
 
+    if (mode === 'login') {
+      progressRef.current = 1;
+      rafId = window.requestAnimationFrame(() => {
+        setDisplayProgress(1);
+      });
+      return () => {
+        window.cancelAnimationFrame(rafId);
+      };
+    }
+
     if (prefersReducedMotion) {
-      const reducedValue = isReady ? 1 : targetRef.current.minProgress;
+      const reducedValue = mode === 'ready' ? 1 : targetRef.current.minProgress;
       progressRef.current = reducedValue;
       rafId = window.requestAnimationFrame(() => {
         setDisplayProgress(reducedValue);
@@ -278,7 +339,7 @@ export function UnwrappedPrestoCard({
       };
     }
 
-    if (isReady) {
+    if (mode === 'ready') {
       const startProgress = progressRef.current;
       if (startProgress >= 0.999) {
         progressRef.current = 1;
@@ -317,7 +378,9 @@ export function UnwrappedPrestoCard({
     let lastTime: number | null = null;
     const tickSync = (now: number) => {
       const dt =
-        lastTime === null ? 0.016 : Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+        lastTime === null
+          ? 0.016
+          : Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
 
       const { minProgress, ceilingProgress } = targetRef.current;
@@ -345,10 +408,10 @@ export function UnwrappedPrestoCard({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [isReady, prefersReducedMotion]);
+  }, [mode, prefersReducedMotion]);
 
   useEffect(() => {
-    if (!prefersReducedMotion || isReady || typeof window === 'undefined') {
+    if (!prefersReducedMotion || mode !== 'syncing' || typeof window === 'undefined') {
       return;
     }
     const next = Math.max(progressRef.current, activeTarget.minProgress);
@@ -359,15 +422,20 @@ export function UnwrappedPrestoCard({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [activeTarget.minProgress, isReady, prefersReducedMotion]);
+  }, [activeTarget.minProgress, mode, prefersReducedMotion]);
 
   const fillPct = Math.min(100, Math.max(0, Math.round(displayProgress * 100)));
   const isSettledReady = isReady && displayProgress >= 0.995;
-  const showFrontier = displayProgress > 0.005 && displayProgress < 0.995;
+  const showFrontier =
+    mode === 'syncing' || (isReady && displayProgress > 0.005 && displayProgress < 0.995);
   const bottomClipPct = ((1 - displayProgress) * 100).toFixed(2);
   const frontierTopPct = (displayProgress * 100).toFixed(2);
 
-  const cardContent = (
+  const cardSurface = isLogin ? (
+    <div className="relative h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/14 shadow-[0_16px_32px_rgba(20,20,21,0.20)]">
+      <PrestoCardFace variant="filled" yearLabel={yearLabel} />
+    </div>
+  ) : (
     <>
       {/* Unfilled base shell */}
       <div className="relative h-full w-full">
@@ -394,7 +462,7 @@ export function UnwrappedPrestoCard({
       </div>
 
       {/* Leading-edge progress frontier */}
-      {showFrontier ? (
+      {showFrontier && displayProgress > 0.005 ? (
         <div
           className="pointer-events-none absolute inset-x-0 z-10 h-[2px]"
           style={{
@@ -409,41 +477,127 @@ export function UnwrappedPrestoCard({
     </>
   );
 
-  const sharedClasses = cn(
-    'relative mx-auto block aspect-[564/354] w-full overflow-hidden rounded-[16px] border border-[#141415]/12 text-left shadow-[0_14px_28px_rgba(20,20,21,0.16)] select-none',
-    className,
+  const shellClasses = cn(
+    'relative block h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/12 text-left shadow-[0_14px_28px_rgba(20,20,21,0.16)] select-none',
+    isLogin && 'border-[#141415]/14 shadow-[0_16px_32px_rgba(20,20,21,0.20)]',
   );
 
-  if (isReady && onClick) {
-    return (
-      <button
-        id="ready-card-unwrap-btn"
-        type="button"
-        data-cuelume-tap
-        data-fill-progress={fillPct}
-        onClick={onClick}
-        aria-label={`Tap to unwrap your ${yearLabel} PRESTO Wrapped`}
-        className={cn(
-          sharedClasses,
-          'cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_34px_rgba(20,20,21,0.16)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-[#1D5244]',
-        )}
-      >
-        {cardContent}
-      </button>
-    );
-  }
+  const transitionEase = [0.22, 1, 0.36, 1] as const;
 
   return (
-    <div
-      role="progressbar"
-      aria-label={isReady ? 'Ready' : 'Syncing your PRESTO trips'}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={fillPct}
-      data-fill-progress={fillPct}
-      className={sharedClasses}
-    >
-      {cardContent}
+    <div className={cn('relative mx-auto w-full select-none', className)}>
+      <motion.div
+        animate={{ rotate: isLogin ? -1.5 : 0 }}
+        transition={{
+          duration: prefersReducedMotion ? 0 : 0.45,
+          ease: transitionEase,
+        }}
+        className="relative aspect-[564/354] w-full"
+      >
+        {isReady && onUnwrapClick ? (
+          <button
+            id="ready-card-unwrap-btn"
+            type="button"
+            data-cuelume-tap
+            data-fill-progress={fillPct}
+            onClick={onUnwrapClick}
+            aria-label={`Tap to unwrap your ${yearLabel} PRESTO Wrapped`}
+            className={cn(
+              shellClasses,
+              'cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_34px_rgba(20,20,21,0.16)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-[#1D5244]',
+            )}
+          >
+            {cardSurface}
+          </button>
+        ) : mode === 'syncing' ? (
+          <div
+            role="progressbar"
+            aria-label="Syncing your PRESTO trips"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={fillPct}
+            data-fill-progress={fillPct}
+            className={shellClasses}
+          >
+            {cardSurface}
+          </div>
+        ) : (
+          <div className={shellClasses} aria-hidden="true">
+            {cardSurface}
+          </div>
+        )}
+
+        <AnimatePresence initial={false}>
+          {isLogin ? (
+            <motion.div
+              key="gift-ribbons"
+              initial={false}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.3 }}
+              className="pointer-events-none absolute inset-0"
+              aria-hidden="true"
+            >
+              {/* Lower deep transit green satin ribbon */}
+              <motion.div
+                initial={false}
+                animate={{ x: 0, y: 0, opacity: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { x: -24, y: 8, opacity: 0 }
+                }
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.32,
+                  ease: transitionEase,
+                }}
+                className="absolute top-[55%] -right-[3px] -left-[3px] z-10 flex h-[30px] -rotate-[1.5deg] items-center rounded-[3px] px-5"
+                style={{
+                  background:
+                    'linear-gradient(180deg, #276B59 0%, #1B5445 28%, #154538 72%, #0F352B 100%)',
+                  boxShadow:
+                    'inset 6px 0 6px -4px rgba(0,0,0,0.48), inset -6px 0 6px -4px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.32), 0 5px 12px rgba(0,0,0,0.34)',
+                }}
+              >
+                <span className="pointer-events-none absolute inset-x-1 top-[3px] h-px bg-white/18" />
+                <span className="pointer-events-none absolute inset-x-1 bottom-[3px] h-px bg-white/18" />
+                <span className="font-wrapped-mono relative z-10 text-[10.5px] leading-none font-bold tracking-[0.17em] text-white/95 uppercase drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
+                  {yearLabel} WRAPPED
+                </span>
+              </motion.div>
+
+              {/* Upper crimson satin ribbon + sculpted 3D satin bow */}
+              <motion.div
+                initial={false}
+                animate={{ x: 0, y: 0, opacity: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { x: 24, y: -10, opacity: 0 }
+                }
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.32,
+                  ease: transitionEase,
+                }}
+                className="absolute top-[37%] -right-[3px] -left-[3px] z-20 flex h-[32px] rotate-[7.5deg] items-center rounded-[3px] px-5"
+                style={{
+                  background:
+                    'linear-gradient(180deg, #D93B33 0%, #BD2720 26%, #A31D17 72%, #7D130E 100%)',
+                  boxShadow:
+                    'inset 7px 0 7px -4px rgba(0,0,0,0.50), inset -7px 0 7px -4px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.36), 0 8px 18px rgba(0,0,0,0.44)',
+                }}
+              >
+                <span className="pointer-events-none absolute inset-x-1 top-[3px] h-px bg-white/22" />
+                <span className="pointer-events-none absolute inset-x-1 bottom-[3px] h-px bg-white/22" />
+                <span className="font-wrapped-mono relative z-10 text-[10.5px] leading-none font-bold tracking-[0.17em] text-white uppercase drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
+                  UNWRAP YOUR YEAR
+                </span>
+                <SatinGiftBow />
+              </motion.div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </motion.div>
     </div>
   );
 }
