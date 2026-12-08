@@ -95,7 +95,7 @@ export function ConnectSignInScreen({
       frameClassName="font-wrapped-sans presto-dot-matrix-light bg-[#F6F5F0] text-[#141415]"
       desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
     >
-      <main className="flex min-h-0 flex-1 flex-col justify-between gap-4 px-6 pt-[calc(2rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-5 sm:pt-9 sm:pb-7 [@media(max-height:700px)]:gap-2.5 [@media(max-height:700px)]:pt-4 [@media(max-height:700px)]:pb-4">
+      <main className="flex min-h-0 flex-1 flex-col justify-between gap-4 px-6 pt-[calc(2rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-5 sm:pt-9 sm:pb-7 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3">
         <div className="space-y-4 [@media(max-height:700px)]:space-y-2.5">
           <div className="flex items-center">
             <div className="flex items-center gap-2.5">
@@ -123,7 +123,7 @@ export function ConnectSignInScreen({
 
         <WrappedPrestoCard
           yearLabel={yearLabel}
-          className="[@media(max-height:700px)]:max-w-[216px]"
+          className="[@media(max-height:700px)]:max-w-[196px]"
         />
 
         <form
@@ -158,7 +158,7 @@ export function ConnectSignInScreen({
                 autoCapitalize="none"
                 spellCheck={false}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3 text-sm text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 [@media(max-height:700px)]:py-2.5"
+                className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 [@media(max-height:700px)]:py-2.5"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -179,7 +179,7 @@ export function ConnectSignInScreen({
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   placeholder="••••••••••••"
-                  className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3 pr-14 text-sm text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 [@media(max-height:700px)]:py-2.5"
+                  className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 pr-16 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 [@media(max-height:700px)]:py-2.5"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -189,7 +189,7 @@ export function ConnectSignInScreen({
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="font-wrapped-mono absolute right-3.5 text-xs font-semibold text-[#1D5244] transition-colors hover:text-[#155748]"
+                  className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#1D5244] transition-colors hover:text-[#155748]"
                 >
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
@@ -295,7 +295,7 @@ export function ConnectSignInScreen({
                     autoCapitalize="none"
                     spellCheck={false}
                     placeholder="https://presto-wrapped.pages.dev"
-                    className="font-wrapped-mono w-full rounded-lg border border-[#141415]/15 bg-[#F6F5F0] px-3 py-2 text-xs text-[#141415] placeholder:text-[#141415]/35 focus:border-[#1D5244] focus:outline-none"
+                    className="font-wrapped-mono w-full rounded-lg border border-[#141415]/15 bg-[#F6F5F0] px-3 py-2 text-base text-[#141415] placeholder:text-[#141415]/35 focus:border-[#1D5244] focus:outline-none sm:text-xs"
                     value={proxyInput}
                     onChange={(e) => setProxyInput(e.target.value)}
                     onBlur={handleSaveProxyFromModal}

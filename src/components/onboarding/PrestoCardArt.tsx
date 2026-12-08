@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { cn } from '@/lib/utils.ts';
 import type { SyncCardFillTarget } from './onboardingState.ts';
 
@@ -39,6 +39,91 @@ export function PrestoTrackMark({
   );
 }
 
+function PrestoCardFace({ variant }: { variant: 'filled' | 'ghost' }) {
+  const gradId = useId();
+  const isFilled = variant === 'filled';
+  const limeStroke = isFilled ? '#BAD879' : 'rgba(20, 20, 21, 0.10)';
+  const whiteStroke = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.14)';
+  const wordmarkFill = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.16)';
+  const dotsFill = isFilled ? '#828282' : 'rgba(20, 20, 21, 0.12)';
+  const prestoFill = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.14)';
+
+  return (
+    <svg
+      viewBox="0 0 564 354"
+      className="block h-full w-full"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      {isFilled ? (
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#2D2B2D" />
+            <stop offset="100%" stopColor="#252325" />
+          </linearGradient>
+        </defs>
+      ) : null}
+
+      <rect
+        x="0"
+        y="0"
+        width="564"
+        height="354"
+        fill={isFilled ? `url(#${gradId})` : '#F3F2EC'}
+      />
+
+      {/* Lime Metrolinx stripe drawn first so white stripe passes cleanly over it */}
+      <path
+        d="M42 55.5 H62 L79 41 L114 71.5 H526"
+        stroke={limeStroke}
+        strokeWidth="9.5"
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M42 71.5 H78 L112 41 L132 56 H391"
+        stroke={whiteStroke}
+        strokeWidth="9.5"
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+      />
+
+      <text
+        x="526"
+        y="60.5"
+        textAnchor="end"
+        fill={wordmarkFill}
+        fontSize="19"
+        fontWeight="800"
+        letterSpacing="1.1"
+        style={{ fontFamily: 'var(--font-display)' }}
+      >
+        METROLINX
+      </text>
+
+      {/* Braille "P" tactile dots */}
+      <circle cx="496" cy="90" r="4.2" fill={dotsFill} />
+      <circle cx="510" cy="90" r="4.2" fill={dotsFill} />
+      <circle cx="496" cy="105" r="4.2" fill={dotsFill} />
+      <circle cx="496" cy="120" r="4.2" fill={dotsFill} />
+
+      <text
+        x="528"
+        y="318"
+        textAnchor="end"
+        fill={prestoFill}
+        fontSize="66"
+        fontWeight="800"
+        letterSpacing="2.2"
+        style={{ fontFamily: 'var(--font-display)' }}
+      >
+        PRESTO
+      </text>
+    </svg>
+  );
+}
+
 interface WrappedPrestoCardProps {
   yearLabel: string;
   className?: string;
@@ -50,40 +135,20 @@ export function WrappedPrestoCard({
 }: WrappedPrestoCardProps) {
   return (
     <div
-      className={cn('relative mx-auto w-full max-w-[262px] py-2 select-none', className)}
+      className={cn(
+        'relative mx-auto w-full max-w-[262px] py-2 select-none',
+        className,
+      )}
       aria-hidden="true"
     >
-      <div className="relative aspect-[1.586/1] w-full -rotate-[2deg]">
-        <div
-          className="relative h-full w-full overflow-hidden rounded-[18px] border border-[#141415]/10 shadow-[0_14px_28px_rgba(20,20,21,0.14)]"
-          style={{
-            background: 'linear-gradient(150deg, #C3DB7E 0%, #B0C969 100%)',
-          }}
-        >
-          <div className="flex items-baseline justify-between px-4 pt-3.5">
-            <span className="font-display text-[17px] leading-none font-black tracking-tight text-[#141415]">
-              PRESTO
-            </span>
-            <span className="font-display text-[13px] leading-none font-extrabold text-[#141415]">
-              {yearLabel}
-            </span>
-          </div>
-
-          <div className="absolute inset-x-4 bottom-3.5 flex items-end justify-between">
-            <PrestoTrackMark
-              primaryColor="#141415"
-              secondaryColor="#1D5244"
-              className="h-3.5 w-10"
-            />
-            <span className="font-wrapped-mono text-[10px] leading-none font-bold tracking-[0.11em] text-[#141415]/85 uppercase">
-              GIFT EDITION
-            </span>
-          </div>
+      <div className="relative aspect-[564/354] w-full -rotate-[2deg]">
+        <div className="relative h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/15 shadow-[0_16px_32px_rgba(20,20,21,0.22)]">
+          <PrestoCardFace variant="filled" />
         </div>
 
         {/* Lower dark green ribbon */}
         <div
-          className="absolute top-[55%] -right-3 -left-3 z-10 flex h-[28px] -rotate-[1deg] items-center px-5 shadow-[0_4px_10px_rgba(20,20,21,0.22)]"
+          className="absolute top-[53%] -right-3 -left-3 z-10 flex h-[28px] -rotate-[1deg] items-center px-5 shadow-[0_4px_10px_rgba(20,20,21,0.28)]"
           style={{
             background: 'linear-gradient(90deg, #1F5647 0%, #17463A 100%)',
           }}
@@ -95,7 +160,7 @@ export function WrappedPrestoCard({
 
         {/* Upper festive crimson red ribbon */}
         <div
-          className="absolute top-[34%] -right-3 -left-3 z-20 flex h-[30px] rotate-[9.5deg] items-center justify-between px-5 shadow-[0_6px_14px_rgba(20,20,21,0.28)]"
+          className="absolute top-[35%] -right-3 -left-3 z-20 flex h-[30px] rotate-[8.5deg] items-center justify-between px-5 shadow-[0_6px_14px_rgba(20,20,21,0.34)]"
           style={{
             background: 'linear-gradient(90deg, #BA2E25 0%, #9E221A 100%)',
           }}
@@ -306,70 +371,27 @@ export function UnwrappedPrestoCard({
   const cardContent = (
     <>
       {/* Unfilled base shell */}
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-[63] items-start justify-between bg-[#FAF9F5] px-4 pt-3.5">
-          <span className="font-display text-[17px] leading-none font-black tracking-tight text-[#141415]/20">
-            PRESTO
+      <div className="relative h-full w-full">
+        <PrestoCardFace variant="ghost" />
+        {!isSettledReady ? (
+          <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#1D5244]/75 tabular-nums uppercase">
+            SYNCING {fillPct}%
           </span>
-          <span className="font-display text-[13px] leading-none font-extrabold text-[#141415]/20">
-            {yearLabel}
-          </span>
-        </div>
-
-        <div className="flex flex-[37] items-center justify-between border-t border-[#141415]/6 bg-[#F3F2EC] px-4">
-          <PrestoTrackMark
-            primaryColor="#D6D4CC"
-            secondaryColor="#E0DED6"
-            className="h-3.5 w-11"
-          />
-          {isSettledReady ? (
-            <span className="font-wrapped-mono text-[10.5px] leading-none font-bold tracking-[0.12em] text-[#141415]/25 uppercase">
-              TAP TO UNWRAP
-            </span>
-          ) : (
-            <span className="font-wrapped-mono text-[10px] leading-none font-bold tracking-[0.12em] text-[#1D5244]/70 tabular-nums uppercase">
-              SYNCING {fillPct}%
-            </span>
-          )}
-        </div>
+        ) : null}
       </div>
 
-      {/* Filled full-color PRESTO card overlay clipped from top to bottom */}
+      {/* Filled authentic matte-black PRESTO card overlay clipped from top to bottom */}
       <div
-        className="pointer-events-none absolute inset-0 flex flex-col"
+        className="pointer-events-none absolute inset-0"
         style={{ clipPath: `inset(0 0 ${bottomClipPct}% 0)` }}
         aria-hidden="true"
       >
-        <div
-          className="flex flex-[63] items-start justify-between px-4 pt-3.5"
-          style={{
-            background: 'linear-gradient(155deg, #C2DA7D 0%, #AEC867 100%)',
-          }}
-        >
-          <span className="font-display text-[17px] leading-none font-black tracking-tight text-[#141415]">
-            PRESTO
+        <PrestoCardFace variant="filled" />
+        {!isSettledReady ? (
+          <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#BAD879] tabular-nums uppercase">
+            SYNCING {fillPct}%
           </span>
-          <span className="font-display text-[13px] leading-none font-extrabold text-[#141415]">
-            {yearLabel}
-          </span>
-        </div>
-
-        <div className="flex flex-[37] items-center justify-between border-t border-[#141415]/8 bg-[#EAE8E0] px-4">
-          <PrestoTrackMark
-            primaryColor="#9A9892"
-            secondaryColor="#B4B2AC"
-            className="h-3.5 w-11"
-          />
-          {isSettledReady ? (
-            <span className="font-wrapped-mono text-[10.5px] leading-none font-bold tracking-[0.12em] text-[#141415]/80 uppercase">
-              TAP TO UNWRAP
-            </span>
-          ) : (
-            <span className="font-wrapped-mono text-[10px] leading-none font-bold tracking-[0.12em] text-[#1D5244] tabular-nums uppercase">
-              SYNCING {fillPct}%
-            </span>
-          )}
-        </div>
+        ) : null}
       </div>
 
       {/* Leading-edge progress frontier */}
@@ -379,8 +401,8 @@ export function UnwrappedPrestoCard({
           style={{
             top: `calc(${frontierTopPct}% - 1px)`,
             background:
-              'linear-gradient(90deg, rgba(29,82,68,0.28) 0%, rgba(29,82,68,0.68) 50%, rgba(29,82,68,0.28) 100%)',
-            boxShadow: '0 -4px 12px rgba(174, 200, 103, 0.45)',
+              'linear-gradient(90deg, rgba(186,216,121,0.45) 0%, #BAD879 50%, rgba(186,216,121,0.45) 100%)',
+            boxShadow: '0 0 12px rgba(186, 216, 121, 0.65)',
           }}
           aria-hidden="true"
         />
@@ -389,7 +411,7 @@ export function UnwrappedPrestoCard({
   );
 
   const sharedClasses = cn(
-    'relative mx-auto flex aspect-[1.586/1] w-full max-w-[266px] flex-col overflow-hidden rounded-[18px] border border-[#141415]/10 text-left shadow-[0_14px_28px_rgba(20,20,21,0.12)] select-none',
+    'relative mx-auto block aspect-[564/354] w-full max-w-[266px] overflow-hidden rounded-[16px] border border-[#141415]/12 text-left shadow-[0_14px_28px_rgba(20,20,21,0.16)] select-none',
     className,
   );
 
