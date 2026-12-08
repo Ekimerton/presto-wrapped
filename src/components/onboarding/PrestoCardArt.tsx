@@ -124,127 +124,69 @@ function PrestoCardFace({
   );
 }
 
-function SatinGiftBow() {
-  const idPrefix = useId();
-  const tailLeftGrad = `${idPrefix}-tail-l`;
-  const tailRightGrad = `${idPrefix}-tail-r`;
-  const innerCavGrad = `${idPrefix}-inner`;
-  const loopLeftGrad = `${idPrefix}-loop-l`;
-  const loopRightGrad = `${idPrefix}-loop-r`;
-  const knotGrad = `${idPrefix}-knot`;
+interface MarqueeRibbonProps {
+  items: readonly string[];
+  direction: 'left' | 'right';
+  ribbonId: 'upper' | 'lower';
+  className: string;
+  exitAnimation: { x?: number; y?: number; opacity: number };
+  transitionDuration: number;
+  transitionEase: readonly [number, number, number, number];
+}
+
+function MarqueeRibbon({
+  items,
+  direction,
+  ribbonId,
+  className,
+  exitAnimation,
+  transitionDuration,
+  transitionEase,
+}: MarqueeRibbonProps) {
+  const repeatedPhrases = [0, 1, 2].flatMap((repeatIndex) =>
+    items.map((text, itemIndex) => ({
+      key: `${repeatIndex}-${itemIndex}`,
+      text,
+    })),
+  );
 
   return (
-    <svg
-      viewBox="0 0 88 56"
-      className="pointer-events-none absolute -top-[14px] right-[14px] h-[54px] w-[84px] drop-shadow-[0_6px_10px_rgba(0,0,0,0.45)]"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
+    <motion.div
+      data-marquee-ribbon={ribbonId}
+      initial={false}
+      animate={{ x: 0, y: 0, opacity: 1 }}
+      exit={exitAnimation}
+      transition={{ duration: transitionDuration, ease: transitionEase }}
+      className={cn(
+        'pointer-events-none absolute -right-2 -left-2 flex items-center overflow-hidden rounded-[2px] border-y border-white/15',
+        className,
+      )}
     >
-      <defs>
-        <linearGradient id={tailLeftGrad} x1="0%" y1="0%" x2="30%" y2="100%">
-          <stop offset="0%" stopColor="#B8211B" />
-          <stop offset="55%" stopColor="#941612" />
-          <stop offset="100%" stopColor="#6B0E0B" />
-        </linearGradient>
-        <linearGradient id={tailRightGrad} x1="70%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#C12620" />
-          <stop offset="55%" stopColor="#961813" />
-          <stop offset="100%" stopColor="#6D0F0C" />
-        </linearGradient>
-        <linearGradient id={innerCavGrad} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#520907" />
-          <stop offset="100%" stopColor="#7C130F" />
-        </linearGradient>
-        <linearGradient id={loopLeftGrad} x1="15%" y1="0%" x2="85%" y2="100%">
-          <stop offset="0%" stopColor="#EC5D53" />
-          <stop offset="38%" stopColor="#CB2B24" />
-          <stop offset="100%" stopColor="#881410" />
-        </linearGradient>
-        <linearGradient id={loopRightGrad} x1="85%" y1="0%" x2="15%" y2="100%">
-          <stop offset="0%" stopColor="#EE6258" />
-          <stop offset="40%" stopColor="#CC2B24" />
-          <stop offset="100%" stopColor="#8A1510" />
-        </linearGradient>
-        <linearGradient id={knotGrad} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#E64F45" />
-          <stop offset="48%" stopColor="#BE231D" />
-          <stop offset="100%" stopColor="#861410" />
-        </linearGradient>
-      </defs>
-
-      {/* Descending V-notched ribbon tails */}
-      <path
-        d="M39 27 L21 51 L30 46.5 L34.5 53.5 L43.5 31 Z"
-        fill={`url(#${tailLeftGrad})`}
-      />
-      <path
-        d="M49 27 L67 51 L58 46.5 L53.5 53.5 L44.5 31 Z"
-        fill={`url(#${tailRightGrad})`}
-      />
-
-      {/* Inner loop shadow cavities for 3D depth */}
-      <path
-        d="M39 22 C29 10, 12 10, 10.5 21.5 C9.5 31, 25 32.5, 39 26 Z"
-        fill={`url(#${innerCavGrad})`}
-      />
-      <path
-        d="M49 22 C59 10, 76 10, 77.5 21.5 C78.5 31, 63 32.5, 49 26 Z"
-        fill={`url(#${innerCavGrad})`}
-      />
-
-      {/* Outer sculpted crimson silk wings */}
-      <path
-        d="M39 20.5 C29 3, 7.5 4.5, 6 19.5 C4.5 33, 24.5 36.5, 39 26.5 C27 28, 14 26, 15 20 C15.8 14.5, 28 15, 39 22 Z"
-        fill={`url(#${loopLeftGrad})`}
-      />
-      <path
-        d="M49 20.5 C59 3, 80.5 4.5, 82 19.5 C83.5 33, 63.5 36.5, 49 26.5 C61 28, 74 26, 73 20 C72.2 14.5, 60 15, 49 22 Z"
-        fill={`url(#${loopRightGrad})`}
-      />
-
-      {/* Delicate silk specular sheen highlights */}
-      <path
-        d="M11 15.5 C15 9.5, 27 9.5, 36.5 18.5"
-        stroke="rgba(255, 255, 255, 0.30)"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M77 15.5 C73 9.5, 61 9.5, 51.5 18.5"
-        stroke="rgba(255, 255, 255, 0.30)"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-
-      {/* Pinched center satin knot with side crease shading */}
-      <rect
-        x="37.5"
-        y="15.5"
-        width="13"
-        height="15"
-        rx="4"
-        fill={`url(#${knotGrad})`}
-      />
-      <path
-        d="M38.5 18 V28"
-        stroke="rgba(0, 0, 0, 0.25)"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M49.5 18 V28"
-        stroke="rgba(0, 0, 0, 0.25)"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M40.5 17.5 H47.5"
-        stroke="rgba(255, 255, 255, 0.32)"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-    </svg>
+      <div
+        className={cn(
+          'flex w-max items-center',
+          direction === 'left'
+            ? 'presto-marquee-track-left'
+            : 'presto-marquee-track-right',
+        )}
+      >
+        {[0, 1].map((halfIndex) => (
+          <div key={halfIndex} className="flex shrink-0 items-center">
+            {repeatedPhrases.map((phrase) => (
+              <div key={phrase.key} className="flex shrink-0 items-center">
+                <span className="font-wrapped-mono text-[10px] leading-none font-bold tracking-[0.16em] whitespace-nowrap text-white uppercase">
+                  {phrase.text}
+                </span>
+                <span
+                  className="mx-2.5 h-1 w-1 shrink-0 rounded-full bg-[#BAD879]"
+                  aria-hidden="true"
+                />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </motion.div>
   );
 }
 
@@ -432,9 +374,7 @@ export function OnboardingPrestoCard({
   const frontierTopPct = (displayProgress * 100).toFixed(2);
 
   const cardSurface = isLogin ? (
-    <div className="relative h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/14 shadow-[0_16px_32px_rgba(20,20,21,0.20)]">
-      <PrestoCardFace variant="filled" yearLabel={yearLabel} />
-    </div>
+    <PrestoCardFace variant="filled" yearLabel={yearLabel} />
   ) : (
     <>
       {/* Unfilled base shell */}
@@ -486,12 +426,8 @@ export function OnboardingPrestoCard({
 
   return (
     <div className={cn('relative mx-auto w-full select-none', className)}>
-      <motion.div
-        animate={{ rotate: isLogin ? -1.5 : 0 }}
-        transition={{
-          duration: prefersReducedMotion ? 0 : 0.45,
-          ease: transitionEase,
-        }}
+      <div
+        data-onboarding-card-body
         className="relative aspect-[564/354] w-full"
       >
         {isReady && onUnwrapClick ? (
@@ -538,66 +474,39 @@ export function OnboardingPrestoCard({
               className="pointer-events-none absolute inset-0"
               aria-hidden="true"
             >
-              {/* Lower deep transit green satin ribbon */}
-              <motion.div
-                initial={false}
-                animate={{ x: 0, y: 0, opacity: 1 }}
-                exit={
+              {/* Lower deep transit green marquee ribbon */}
+              <MarqueeRibbon
+                ribbonId="lower"
+                items={[`${yearLabel} WRAPPED`, 'TAP IN TO UNWRAP']}
+                direction="right"
+                className="top-[50%] z-10 h-[28px] -rotate-[4.5deg] bg-[#155748] shadow-[0_6px_14px_rgba(0,0,0,0.30)]"
+                exitAnimation={
                   prefersReducedMotion
                     ? { opacity: 0 }
                     : { x: -24, y: 8, opacity: 0 }
                 }
-                transition={{
-                  duration: prefersReducedMotion ? 0 : 0.32,
-                  ease: transitionEase,
-                }}
-                className="absolute top-[55%] -right-[3px] -left-[3px] z-10 flex h-[30px] -rotate-[1.5deg] items-center rounded-[3px] px-5"
-                style={{
-                  background:
-                    'linear-gradient(180deg, #276B59 0%, #1B5445 28%, #154538 72%, #0F352B 100%)',
-                  boxShadow:
-                    'inset 6px 0 6px -4px rgba(0,0,0,0.48), inset -6px 0 6px -4px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.32), 0 5px 12px rgba(0,0,0,0.34)',
-                }}
-              >
-                <span className="pointer-events-none absolute inset-x-1 top-[3px] h-px bg-white/18" />
-                <span className="pointer-events-none absolute inset-x-1 bottom-[3px] h-px bg-white/18" />
-                <span className="font-wrapped-mono relative z-10 text-[10.5px] leading-none font-bold tracking-[0.17em] text-white/95 uppercase drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
-                  {yearLabel} WRAPPED
-                </span>
-              </motion.div>
+                transitionDuration={prefersReducedMotion ? 0 : 0.32}
+                transitionEase={transitionEase}
+              />
 
-              {/* Upper crimson satin ribbon + sculpted 3D satin bow */}
-              <motion.div
-                initial={false}
-                animate={{ x: 0, y: 0, opacity: 1 }}
-                exit={
+              {/* Upper bold TTC crimson marquee ribbon */}
+              <MarqueeRibbon
+                ribbonId="upper"
+                items={['UNWRAP YOUR YEAR', 'PRESTO WRAPPED']}
+                direction="left"
+                className="top-[41%] z-20 h-[30px] rotate-[7deg] bg-[#C62B23] shadow-[0_8px_18px_rgba(0,0,0,0.38)]"
+                exitAnimation={
                   prefersReducedMotion
                     ? { opacity: 0 }
                     : { x: 24, y: -10, opacity: 0 }
                 }
-                transition={{
-                  duration: prefersReducedMotion ? 0 : 0.32,
-                  ease: transitionEase,
-                }}
-                className="absolute top-[37%] -right-[3px] -left-[3px] z-20 flex h-[32px] rotate-[7.5deg] items-center rounded-[3px] px-5"
-                style={{
-                  background:
-                    'linear-gradient(180deg, #D93B33 0%, #BD2720 26%, #A31D17 72%, #7D130E 100%)',
-                  boxShadow:
-                    'inset 7px 0 7px -4px rgba(0,0,0,0.50), inset -7px 0 7px -4px rgba(0,0,0,0.50), inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.36), 0 8px 18px rgba(0,0,0,0.44)',
-                }}
-              >
-                <span className="pointer-events-none absolute inset-x-1 top-[3px] h-px bg-white/22" />
-                <span className="pointer-events-none absolute inset-x-1 bottom-[3px] h-px bg-white/22" />
-                <span className="font-wrapped-mono relative z-10 text-[10.5px] leading-none font-bold tracking-[0.17em] text-white uppercase drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
-                  UNWRAP YOUR YEAR
-                </span>
-                <SatinGiftBow />
-              </motion.div>
+                transitionDuration={prefersReducedMotion ? 0 : 0.32}
+                transitionEase={transitionEase}
+              />
             </motion.div>
           ) : null}
         </AnimatePresence>
-      </motion.div>
+      </div>
     </div>
   );
 }
