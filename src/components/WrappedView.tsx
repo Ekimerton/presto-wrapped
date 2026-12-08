@@ -148,10 +148,7 @@ export function WrappedView({
     if (typeof document === 'undefined') return;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute(
-        'content',
-        summary.totalTaps === 0 ? '#141415' : '#F6F5F0',
-      );
+      ?.setAttribute('content', '#F6F5F0');
   }, [summary.totalTaps]);
 
   function handleToggleSound(checked: boolean) {
@@ -174,9 +171,9 @@ export function WrappedView({
         <MobilePhoneFrame
           outerId="wrapped-empty-state"
           outerAriaLabelledBy="wrapped-heading"
-          backdropClassName="bg-[#141415] sm:bg-[#0D0D0E]"
-          frameClassName="font-wrapped-sans presto-dot-matrix bg-[#141415] text-white"
-          desktopFrameClassName="shadow-[0_24px_70px_rgba(0,0,0,0.48)] ring-white/10"
+          backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
+          frameClassName="font-wrapped-sans presto-dot-matrix-light bg-[#F6F5F0] text-[#141415]"
+          desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
         >
             {onExit ? (
               <button
@@ -188,7 +185,7 @@ export function WrappedView({
                   stopTtcDoorSounds();
                   onExit();
                 }}
-                className="font-display absolute top-[calc(1rem+env(safe-area-inset-top,0px))] left-5 z-10 inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-white/60 transition-colors hover:text-white sm:top-4"
+                className="font-display absolute top-[calc(1rem+env(safe-area-inset-top,0px))] left-5 z-10 inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-[#141415]/55 transition-colors hover:text-[#141415] sm:top-4"
               >
                 <ArrowLeft className="size-3.5" />
                 Back
@@ -197,16 +194,16 @@ export function WrappedView({
 
             <main className="flex min-h-0 flex-1 flex-col justify-between gap-6 px-6 pt-[calc(3.25rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:pt-14 sm:pb-7">
               <div className="flex flex-1 flex-col justify-center">
-                <p className="font-wrapped-mono text-xs font-bold tracking-[0.2em] text-[#B5D36A] uppercase">
+                <p className="font-wrapped-mono text-xs font-bold tracking-[0.2em] text-[#1D5244] uppercase">
                   {emptyYear ? `${emptyYear} WRAPPED` : 'PRESTO WRAPPED'}
                 </p>
                 <h1
                   id="wrapped-heading"
-                  className="font-display mt-3 text-[34px] leading-tight font-black tracking-tight text-white"
+                  className="font-display mt-3 text-[34px] leading-tight font-black tracking-tight text-[#141415]"
                 >
                   {emptyYear ? `No data found for ${emptyYear}` : 'No data found'}
                 </h1>
-                <p className="mt-3 text-[15px] leading-relaxed text-white/70">
+                <p className="mt-3 text-[15px] leading-relaxed text-[#141415]/68">
                   {emptyYear
                     ? `We couldn’t find any PRESTO rides for ${emptyYear} on this card.`
                     : 'We couldn’t find any PRESTO rides on this card.'}
@@ -223,7 +220,7 @@ export function WrappedView({
                       unlockTtcDoorAudio();
                       setSelectedPeriod('all');
                     }}
-                    className="font-display presto-lime-glow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B5D36A] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C7E37D]"
+                    className="font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C0D87C]"
                   >
                     <span>Go to All-Time Wrapped</span>
                     <span aria-hidden="true">→</span>
@@ -237,7 +234,7 @@ export function WrappedView({
                       stopTtcDoorSounds();
                       onExit();
                     }}
-                    className="font-display presto-lime-glow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B5D36A] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C7E37D]"
+                    className="font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C0D87C]"
                   >
                     <span>Back to Start</span>
                   </button>

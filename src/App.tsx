@@ -83,11 +83,9 @@ export function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const isDarkScreen =
-      syncSession !== null || !dataset || activeView !== 'wrapped';
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', isDarkScreen ? '#141415' : '#F6F5F0');
+      ?.setAttribute('content', '#F6F5F0');
   }, [activeView, dataset, syncSession]);
 
   const launchWrapped = useCallback((period: WrappedPeriod) => {
