@@ -18,7 +18,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card.tsx';
-import { Separator } from '@/components/ui/separator.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import {
   getSoundEnabled,
@@ -647,47 +646,23 @@ export function WrappedView({
                   <CardTitle className="text-sm font-bold">Bus</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3.5 px-4">
-                  {summary.topBusRoutes.length === 0 &&
-                  summary.topBusStops.length === 0 ? (
+                  {summary.topBusRoutes.length === 0 ? (
                     <p className="text-[12.5px] text-muted-foreground">
-                      No bus taps recorded in {summary.periodLabel}.
+                      {(summary.modeBreakdown.find((m) => m.id === 'bus')
+                        ?.taps ?? 0) === 0
+                        ? `No bus taps recorded in ${summary.periodLabel}.`
+                        : `No bus routes recorded in ${summary.periodLabel}.`}
                     </p>
                   ) : (
-                    <>
-                      <div className="flex flex-col gap-2">
-                        <span className="text-xs font-bold text-muted-foreground">
-                          Top 5 Bus Routes
-                        </span>
-                        {summary.topBusRoutes.length > 0 ? (
-                          <RankedList
-                            items={summary.topBusRoutes}
-                            replayKey={replayKey}
-                          />
-                        ) : (
-                          <p className="text-[12.5px] text-muted-foreground">
-                            No named bus routes in this period.
-                          </p>
-                        )}
-                      </div>
-
-                      <Separator />
-
-                      <div className="flex flex-col gap-2">
-                        <span className="text-xs font-bold text-muted-foreground">
-                          Top 5 Bus Stops
-                        </span>
-                        {summary.topBusStops.length > 0 ? (
-                          <RankedList
-                            items={summary.topBusStops}
-                            replayKey={replayKey}
-                          />
-                        ) : (
-                          <p className="text-[12.5px] text-muted-foreground">
-                            No bus stops recorded in this period.
-                          </p>
-                        )}
-                      </div>
-                    </>
+                    <div className="flex flex-col gap-2">
+                      <span className="text-xs font-bold text-muted-foreground">
+                        Top 5 Bus Routes
+                      </span>
+                      <RankedList
+                        items={summary.topBusRoutes}
+                        replayKey={replayKey}
+                      />
+                    </div>
                   )}
                 </CardContent>
               </Card>
@@ -699,47 +674,23 @@ export function WrappedView({
                   <CardTitle className="text-sm font-bold">Streetcar</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3.5 px-4">
-                  {summary.topStreetcarRoutes.length === 0 &&
-                  summary.topStreetcarStops.length === 0 ? (
+                  {summary.topStreetcarRoutes.length === 0 ? (
                     <p className="text-[12.5px] text-muted-foreground">
-                      No streetcar taps recorded in {summary.periodLabel}.
+                      {(summary.modeBreakdown.find((m) => m.id === 'streetcar')
+                        ?.taps ?? 0) === 0
+                        ? `No streetcar taps recorded in ${summary.periodLabel}.`
+                        : `No streetcar routes recorded in ${summary.periodLabel}.`}
                     </p>
                   ) : (
-                    <>
-                      <div className="flex flex-col gap-2">
-                        <span className="text-xs font-bold text-muted-foreground">
-                          Top 5 Streetcar Routes
-                        </span>
-                        {summary.topStreetcarRoutes.length > 0 ? (
-                          <RankedList
-                            items={summary.topStreetcarRoutes}
-                            replayKey={replayKey}
-                          />
-                        ) : (
-                          <p className="text-[12.5px] text-muted-foreground">
-                            No streetcar routes in this period.
-                          </p>
-                        )}
-                      </div>
-
-                      <Separator />
-
-                      <div className="flex flex-col gap-2">
-                        <span className="text-xs font-bold text-muted-foreground">
-                          Top 5 Streetcar Stops
-                        </span>
-                        {summary.topStreetcarStops.length > 0 ? (
-                          <RankedList
-                            items={summary.topStreetcarStops}
-                            replayKey={replayKey}
-                          />
-                        ) : (
-                          <p className="text-[12.5px] text-muted-foreground">
-                            No streetcar stops recorded in this period.
-                          </p>
-                        )}
-                      </div>
-                    </>
+                    <div className="flex flex-col gap-2">
+                      <span className="text-xs font-bold text-muted-foreground">
+                        Top 5 Streetcar Routes
+                      </span>
+                      <RankedList
+                        items={summary.topStreetcarRoutes}
+                        replayKey={replayKey}
+                      />
+                    </div>
                   )}
                 </CardContent>
               </Card>

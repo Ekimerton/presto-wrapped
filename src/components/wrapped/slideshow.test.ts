@@ -208,6 +208,19 @@ describe('slideshow helpers', () => {
       'finale',
     ]);
 
+    const stopsOnlyWithoutRoutes = buildWrappedSlides(
+      makeSummary({
+        topSubwayStations: [],
+        topBusRoutes: [],
+        topStreetcarRoutes: [],
+        earliestTap: null,
+        latestTap: null,
+      }),
+    );
+    expect(stopsOnlyWithoutRoutes.map((s) => s.id)).not.toContain('bus');
+    expect(stopsOnlyWithoutRoutes.map((s) => s.id)).not.toContain('streetcar');
+    expect(stopsOnlyWithoutRoutes.map((s) => s.id)).not.toContain('flair-stations');
+
     const noStationsOrEndpoints = buildWrappedSlides(
       makeSummary({
         topSubwayStations: [],

@@ -329,11 +329,8 @@ export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] 
   );
 
   const hasSubway = summary.topSubwayStations.length > 0;
-  const hasBus =
-    summary.topBusRoutes.length > 0 || summary.topBusStops.length > 0;
-  const hasStreetcar =
-    summary.topStreetcarRoutes.length > 0 ||
-    summary.topStreetcarStops.length > 0;
+  const hasBus = summary.topBusRoutes.length > 0;
+  const hasStreetcar = summary.topStreetcarRoutes.length > 0;
 
   if (hasSubway || hasBus || hasStreetcar) {
     slides.push(

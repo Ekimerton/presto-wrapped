@@ -227,7 +227,9 @@ function splitRouteBadgeAndName(raw: string): {
     const rest = match[2].trim();
     const proseRest = rest
       .toLowerCase()
-      .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+      .replace(/(^|[\s\-/])([a-z])/g, (_, sep: string, ch: string) => {
+        return `${sep}${ch.toUpperCase()}`;
+      });
     return {
       code,
       name: rest.toUpperCase(),
@@ -1763,10 +1765,7 @@ export function WrappedSlideshow({
       }
 
       case 'bus': {
-        const usingRoutes = summary.topBusRoutes.length > 0;
-        const items = usingRoutes
-          ? summary.topBusRoutes
-          : summary.topBusStops;
+        const items = summary.topBusRoutes;
         const topItem = items[0];
         if (!topItem) return null;
         const parsedTop = splitRouteBadgeAndName(topItem.label);
@@ -1775,27 +1774,17 @@ export function WrappedSlideshow({
           <div id="wrapped-bus-section" className="flex min-h-0 flex-1 flex-col">
             {buildRankedListSlide({
               items,
-              beat1: usingRoutes
-                ? 'Above ground, you kept things moving. Your top bus routes were…'
-                : 'Above ground, you kept things moving. Your top bus stops were…',
-              beat3: usingRoutes ? (
+              beat1:
+                'Above ground, you kept things moving. Your top bus routes were…',
+              beat3: (
                 <>
-                  The{' '}
+                  {parsedTop.code ? 'The ' : ''}
                   <span className="font-black text-[#B8522E]">
                     {parsedTop.prose}
                   </span>{' '}
                   was your go-to bus, with {topItem.count.toLocaleString('en-CA')}{' '}
                   {topItem.count === 1 ? 'tap' : 'taps'}{' '}
                   {periodCopy.trailingClause}.
-                </>
-              ) : (
-                <>
-                  <span className="font-black text-[#B8522E]">
-                    {topItem.label}
-                  </span>{' '}
-                  was your top bus stop, with{' '}
-                  {topItem.count.toLocaleString('en-CA')}{' '}
-                  {topItem.count === 1 ? 'tap' : 'taps'}.
                 </>
               ),
               slideRunKey,
@@ -1809,10 +1798,7 @@ export function WrappedSlideshow({
       }
 
       case 'streetcar': {
-        const usingRoutes = summary.topStreetcarRoutes.length > 0;
-        const items = usingRoutes
-          ? summary.topStreetcarRoutes
-          : summary.topStreetcarStops;
+        const items = summary.topStreetcarRoutes;
         const topItem = items[0];
         if (!topItem) return null;
         const parsedTop = splitRouteBadgeAndName(topItem.label);
@@ -1824,13 +1810,12 @@ export function WrappedSlideshow({
           >
             {buildRankedListSlide({
               items,
-              beat1: usingRoutes
-                ? 'And when you rode the rails downtown, these streetcars carried you…'
-                : 'And when you rode the rails downtown, these streetcar stops led the way…',
+              beat1:
+                'And when you rode the rails downtown, these streetcars carried you…',
               beat3: (
                 <>
                   <span className="font-black text-[#B8522E]">
-                    {usingRoutes ? parsedTop.prose : topItem.label}
+                    {parsedTop.prose}
                   </span>{' '}
                   led your downtown trips with{' '}
                   {topItem.count.toLocaleString('en-CA')}{' '}

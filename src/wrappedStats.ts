@@ -5,6 +5,12 @@ import {
   formatMinutesOfDay,
   getEasternDateParts,
 } from './lib/easternTime.ts';
+import {
+  expandBareTtcRouteCode,
+  getTtcRouteCandidates,
+  isKnownTtcStreetcarOnlyStop,
+  isTtcAgency,
+} from './ttcRouteLookup.ts';
 import type { PrestoEvent } from './types.ts';
 
 export type WrappedPeriod = 'last-12m' | 'all' | `year:${number}`;
@@ -308,17 +314,72 @@ function stripLeadingRoutePrefix(text: string): string {
   return match && match[1].trim() ? match[1].trim() : clean;
 }
 
-function extractRouteLabel(ev: PrestoEvent): string | null {
-  if (ev.route && ev.route.trim()) {
-    return ev.route.trim();
+const RAW_ROUTE_KEY_RE =
+  /(?:^|\.)(?:routename|routedescription|routedesc|routeshortname|routelongname|routelabel|routetitle|routenumber|routecode|routeno|routenbr|linename|serviceroute|transitroute|busroute|triproute|devicetopology\.route(?:name|number)?)$/i;
+const LEADING_DASH_ROUTE_RE =
+  /^(\d{1,3}[A-Z]?(?:\s+[A-Z0-9.'&/]+)+)\s+-\s+.+$/i;
+const EXPLICIT_ROUTE_OR_BUS_PREFIX_RE = /\b(?:route|bus)\s+(\d{1,3}[A-Z]?)\b/i;
+const EXPLICIT_STREETCAR_NAME_RE =
+  /^((?:501|502|503|504|505|506|507|508|509|510|511|512|514|301|303|304|305|306|310|312)[A-Z]?\s+(?:Queen|King|Carlton|Dundas|Spadina|Bathurst|St\.?\s*Clair|Harbourfront|Kingston(?:\s+Rd)?|College|Lake\s*Shore|Long\s+Branch|Downtowner|Cherry))\b/i;
+const REGIONAL_BRT_LINE_RE =
+  /\b(Viva\s+(?:Blue|Orange|Purple|Yellow|Pink|Green|Silver)|Z[üu]m\s+\d{1,3}[A-Z]?(?:\s+[A-Za-z]+)?)\b/i;
+
+function normalizeExtractedRoute(raw: string, agency: string): string {
+  const clean = raw.trim();
+  return isTtcAgency(agency) ? expandBareTtcRouteCode(clean) : clean;
+}
+
+function extractRouteLabelFromText(
+  text: string | null | undefined,
+  agency: string,
+): string | null {
+  const clean = (text ?? '').trim();
+  if (!clean) return null;
+
+  const dashMatch = LEADING_DASH_ROUTE_RE.exec(clean);
+  if (dashMatch) {
+    return normalizeExtractedRoute(dashMatch[1], agency);
   }
-  const m = /^(\d{1,3}[A-Z]?(?:\s+[A-Z0-9.'&/]+)+)\s+-\s+.+$/i.exec(
-    ev.location.trim(),
-  );
-  if (m) {
-    return m[1].trim();
+
+  const routeBusMatch = EXPLICIT_ROUTE_OR_BUS_PREFIX_RE.exec(clean);
+  if (routeBusMatch) {
+    const code = routeBusMatch[1].toUpperCase();
+    return isTtcAgency(agency) ? expandBareTtcRouteCode(code) : `Route ${code}`;
   }
+
+  const scNameMatch = EXPLICIT_STREETCAR_NAME_RE.exec(clean);
+  if (scNameMatch) {
+    return scNameMatch[1].trim();
+  }
+
+  const brtMatch = REGIONAL_BRT_LINE_RE.exec(clean);
+  if (brtMatch) {
+    return brtMatch[1].trim();
+  }
+
   return null;
+}
+
+function extractRouteLabel(ev: PrestoEvent): string | null {
+  const direct = (ev.route ?? '').trim();
+  if (direct && direct !== '0') {
+    return normalizeExtractedRoute(direct, ev.agency);
+  }
+
+  if (ev.rawDetails) {
+    for (const [k, v] of Object.entries(ev.rawDetails)) {
+      if (!RAW_ROUTE_KEY_RE.test(k)) continue;
+      const val = v.trim();
+      if (val && val !== '0') {
+        return normalizeExtractedRoute(val, ev.agency);
+      }
+    }
+  }
+
+  return (
+    extractRouteLabelFromText(ev.location, ev.agency) ??
+    extractRouteLabelFromText(ev.tapOnLocation, ev.agency)
+  );
 }
 
 function extractStopLabel(ev: PrestoEvent): string | null {
@@ -563,6 +624,12 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
     !routeLabel && TTC_STREETCAR_LOCATION_PREFIX_RE.test(trimmedLocation);
   const knownTtcStreetcar = isTtc && isTtcStreetcarVehicle(vehicleId);
   const knownTtcBus = isTtc && isTtcBusVehicle(vehicleId);
+  const stopCandidates = stopLabel
+    .split('→')
+    .map((s) => normalizeSubwayStationKey(s));
+  const matchesKnownStation = stopCandidates.some(
+    (key) => Boolean(key) && key in TTC_SUBWAY_STATION_LINES,
+  );
 
   // 4. Streetcar
   if (
@@ -581,7 +648,8 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
       !routeLabel &&
       !isSyntheticStop &&
       (TTC_STREETCAR_LOOP_RE.test(stopLabel) ||
-        TTC_STREETCAR_ON_STREET_RE.test(stopLabel)))
+        TTC_STREETCAR_ON_STREET_RE.test(stopLabel) ||
+        (!matchesKnownStation && isKnownTtcStreetcarOnlyStop(stopLabel))))
   ) {
     return 'streetcar';
   }
@@ -602,12 +670,6 @@ export function classifyTransitMode(ev: PrestoEvent): TransitModeId {
   }
 
   // 6. Subway
-  const stopCandidates = stopLabel
-    .split('→')
-    .map((s) => normalizeSubwayStationKey(s));
-  const matchesKnownStation = stopCandidates.some(
-    (key) => Boolean(key) && key in TTC_SUBWAY_STATION_LINES,
-  );
   if (
     rawNumericMode === 1 ||
     /\b(?:line\s*[12456]|subway|metro|yonge[\s-]*university|bloor[\s-]*danforth|sheppard\s+line)\b/i.test(
@@ -1178,6 +1240,57 @@ export function computeWrappedSummary(
   let totalSubwayLineWeight = 0;
 
   const stopSet = new Set<string>();
+  const hcOverall = new Map<string, number>();
+  const hcByDay = new Map<string, Map<string, number>>();
+  const pendingAmbiguousRoutes: Array<{
+    mode: 'bus' | 'streetcar';
+    agency: string;
+    spentCents: number;
+    dayKey: string;
+    routes: string[];
+    allowDefaultFallback: boolean;
+  }> = [];
+
+  const recordHighConfidenceRoute = (
+    mode: 'bus' | 'streetcar',
+    agency: string,
+    dayKey: string,
+    routeName: string,
+  ) => {
+    const bucket = `${mode}\u0000${agency}\u0000${routeName.toLowerCase()}`;
+    hcOverall.set(bucket, (hcOverall.get(bucket) ?? 0) + 1);
+    if (dayKey) {
+      let dayMap = hcByDay.get(dayKey);
+      if (!dayMap) {
+        dayMap = new Map<string, number>();
+        hcByDay.set(dayKey, dayMap);
+      }
+      dayMap.set(bucket, (dayMap.get(bucket) ?? 0) + 1);
+    }
+  };
+
+  const pushResolvedRoute = (
+    mode: 'bus' | 'streetcar',
+    agency: string,
+    routeName: string,
+    spentCents: number,
+  ) => {
+    if (mode === 'bus') {
+      busRouteItems.push({
+        key: `${routeName.toLowerCase()}\u0000${agency}`,
+        label: routeName,
+        sublabel: agency,
+        spentCents,
+      });
+    } else {
+      streetcarRouteItems.push({
+        key: routeName.toLowerCase(),
+        label: routeName,
+        sublabel: agency,
+        spentCents,
+      });
+    }
+  };
 
   for (const ev of usagesAsc) {
     const mode = classifyTransitMode(ev);
@@ -1185,6 +1298,8 @@ export function computeWrappedSummary(
     modeTotals[mode].taps += 1;
     modeTotals[mode].spentCents += spent;
 
+    const ts = Date.parse(ev.time);
+    const dayKey = Number.isFinite(ts) ? toLocalDayKey(new Date(ts)) : '';
     const stopLabel = extractStopLabel(ev);
     const routeLabel = extractRouteLabel(ev);
     const info = getTapDisplayInfo(ev);
@@ -1219,40 +1334,88 @@ export function computeWrappedSummary(
           subwayLineWeights.set(line, prev);
         }
       }
-    } else if (mode === 'bus') {
+    } else if (mode === 'bus' || mode === 'streetcar') {
       if (routeLabel) {
-        busRouteItems.push({
-          key: `${routeLabel.toLowerCase()}\u0000${ev.agency}`,
-          label: routeLabel,
-          sublabel: ev.agency,
-          spentCents: spent,
-        });
+        pushResolvedRoute(mode, ev.agency, routeLabel, spent);
+        recordHighConfidenceRoute(mode, ev.agency, dayKey, routeLabel);
+      } else if (isTtcAgency(ev.agency) && stopLabel) {
+        const candidates = getTtcRouteCandidates(stopLabel, mode);
+        if (candidates.routes.length === 1) {
+          pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
+          recordHighConfidenceRoute(
+            mode,
+            ev.agency,
+            dayKey,
+            candidates.routes[0],
+          );
+        } else if (candidates.routes.length > 1) {
+          pendingAmbiguousRoutes.push({
+            mode,
+            agency: ev.agency,
+            spentCents: spent,
+            dayKey,
+            routes: candidates.routes,
+            allowDefaultFallback: candidates.allowDefaultFallback,
+          });
+        }
       }
+
       if (stopLabel) {
-        busStopItems.push({
-          key: `${stopLabel.toLowerCase()}\u0000${ev.agency}`,
-          label: stopLabel,
-          sublabel: ev.agency,
-          spentCents: spent,
-        });
+        if (mode === 'bus') {
+          busStopItems.push({
+            key: `${stopLabel.toLowerCase()}\u0000${ev.agency}`,
+            label: stopLabel,
+            sublabel: ev.agency,
+            spentCents: spent,
+          });
+        } else {
+          streetcarStopItems.push({
+            key: stopLabel.toLowerCase(),
+            label: stopLabel,
+            sublabel: ev.agency,
+            spentCents: spent,
+          });
+        }
       }
-    } else if (mode === 'streetcar') {
-      if (routeLabel) {
-        streetcarRouteItems.push({
-          key: routeLabel.toLowerCase(),
-          label: routeLabel,
-          sublabel: ev.agency,
-          spentCents: spent,
-        });
+    }
+  }
+
+  for (const pending of pendingAmbiguousRoutes) {
+    let bestRoute: string | null = null;
+    let bestDayScore = -1;
+    let bestOverallScore = -1;
+
+    for (const candidate of pending.routes) {
+      const bucket = `${pending.mode}\u0000${pending.agency}\u0000${candidate.toLowerCase()}`;
+      const dayScore = pending.dayKey
+        ? (hcByDay.get(pending.dayKey)?.get(bucket) ?? 0)
+        : 0;
+      const overallScore = hcOverall.get(bucket) ?? 0;
+
+      if (
+        dayScore > bestDayScore ||
+        (dayScore === bestDayScore && overallScore > bestOverallScore)
+      ) {
+        bestDayScore = dayScore;
+        bestOverallScore = overallScore;
+        bestRoute = candidate;
       }
-      if (stopLabel) {
-        streetcarStopItems.push({
-          key: stopLabel.toLowerCase(),
-          label: stopLabel,
-          sublabel: ev.agency,
-          spentCents: spent,
-        });
-      }
+    }
+
+    const chosen =
+      bestDayScore > 0 || bestOverallScore > 0
+        ? bestRoute
+        : pending.allowDefaultFallback
+          ? pending.routes[0]
+          : null;
+
+    if (chosen) {
+      pushResolvedRoute(
+        pending.mode,
+        pending.agency,
+        chosen,
+        pending.spentCents,
+      );
     }
   }
 

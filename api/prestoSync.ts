@@ -1274,8 +1274,11 @@ function normalizeEventWithHints(
       agency,
     );
 
+  const routeFields = fields.filter(
+    (f) => f.value.trim() !== '' && f.value.trim() !== '0',
+  );
   const route =
-    firstFromFields(fields, [
+    firstFromFields(routeFields, [
       'routeName',
       'routeDescription',
       'routeDesc',
@@ -1285,6 +1288,12 @@ function normalizeEventWithHints(
       'routeTitle',
       'routeNumber',
       'routeCode',
+      'routeNo',
+      'routeNbr',
+      'serviceRoute',
+      'transitRoute',
+      'busRoute',
+      'tripRoute',
       'lineName',
       'lineDescription',
       'line',
@@ -1295,6 +1304,14 @@ function normalizeEventWithHints(
       'route.label',
       'route.code',
       'route.number',
+      'deviceInfo.routeName',
+      'deviceInfo.routeNumber',
+      'deviceInfo.deviceTopology.routeName',
+      'deviceInfo.deviceTopology.routeNumber',
+      'deviceInfo.deviceTopology.route',
+      'deviceTopology.routeName',
+      'deviceTopology.routeNumber',
+      'deviceTopology.route',
       'line.name',
       'line.enLabel',
       'route',

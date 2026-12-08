@@ -1280,5 +1280,259 @@ describe('wrappedStats', () => {
     expect(getSubwayLineNumbersForStation('DON MILLS STATION')).toEqual([4]);
     expect(getSubwayLineNumbersForStation('29 DUFFERIN')).toEqual([]);
   });
+
+  it('infers top TTC bus and streetcar routes from stop names without route metadata and disambiguates hubs via rider context', () => {
+    const events: PrestoEvent[] = [
+      // Real streetcar taps with stop names only (route: null)
+      makeEvent({
+        id: 'sc-king-1',
+        time: localIso(2026, 9, 10, 8, 30),
+        location: 'KING ST W AT SPADINA AVE',
+        tapOnLocation: 'KING ST W AT SPADINA AVE',
+      }),
+      makeEvent({
+        id: 'sc-king-distillery',
+        time: localIso(2026, 9, 10, 17, 15),
+        location: 'DISTILLERY LOOP',
+        tapOnLocation: 'DISTILLERY LOOP',
+      }),
+      makeEvent({
+        id: 'sc-queen-uni',
+        time: localIso(2026, 9, 11, 9, 0),
+        location: 'QUEEN ST W AT UNIVERSITY AVE',
+        tapOnLocation: 'QUEEN ST W AT UNIVERSITY AVE',
+      }),
+      makeEvent({
+        id: 'sc-dundas-bay',
+        time: localIso(2026, 9, 12, 10, 0),
+        location: 'DUNDAS ST W AT BAY ST',
+        tapOnLocation: 'DUNDAS ST W AT BAY ST',
+        rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '4512' },
+      }),
+      makeEvent({
+        id: 'sc-carlton-yonge',
+        time: localIso(2026, 9, 13, 11, 0),
+        location: 'CARLTON ST AT YONGE ST',
+        tapOnLocation: 'CARLTON ST AT YONGE ST',
+      }),
+      makeEvent({
+        id: 'sc-college-bay',
+        time: localIso(2026, 9, 14, 12, 0),
+        location: 'COLLEGE ST AT BAY ST',
+        tapOnLocation: 'COLLEGE ST AT BAY ST',
+      }),
+      makeEvent({
+        id: 'sc-stclair-bathurst',
+        time: localIso(2026, 9, 15, 13, 0),
+        location: 'ST CLAIR AVE W AT BATHURST ST',
+        tapOnLocation: 'ST CLAIR AVE W AT BATHURST ST',
+        rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '4420' },
+      }),
+      // Spadina tap + Union Station Loop on the same day -> both count toward 510 SPADINA
+      makeEvent({
+        id: 'sc-spadina-dundas',
+        time: localIso(2026, 9, 16, 8, 45),
+        location: 'SPADINA AVE AT DUNDAS ST W',
+        tapOnLocation: 'SPADINA AVE AT DUNDAS ST W',
+      }),
+      makeEvent({
+        id: 'sc-union-loop',
+        time: localIso(2026, 9, 16, 17, 45),
+        location: 'UNION STATION LOOP',
+        tapOnLocation: 'UNION STATION LOOP',
+      }),
+      // Bare numeric TTC route expands to full numbered name
+      makeEvent({
+        id: 'sc-bare-504',
+        time: localIso(2026, 9, 17, 9, 0),
+        route: '504',
+        location: 'KING ST W AT BAY ST',
+        tapOnLocation: 'KING ST W AT BAY ST',
+      }),
+
+      // Real bus taps with stop names only (route: null)
+      makeEvent({
+        id: 'bus-dufferin-1',
+        time: localIso(2026, 9, 18, 8, 15),
+        location: 'DUFFERIN ST AT QUEEN ST W',
+        tapOnLocation: 'DUFFERIN ST AT QUEEN ST W',
+      }),
+      makeEvent({
+        id: 'bus-dufferin-stn',
+        time: localIso(2026, 9, 18, 17, 15),
+        location: 'DUFFERIN STATION BUS BAY',
+        tapOnLocation: 'DUFFERIN STATION BUS BAY',
+      }),
+      makeEvent({
+        id: 'bus-bare-29',
+        time: localIso(2026, 9, 19, 9, 0),
+        route: '29',
+        location: 'DUFFERIN ST AT EGLINTON AVE W',
+        tapOnLocation: 'DUFFERIN ST AT EGLINTON AVE W',
+      }),
+      makeEvent({
+        id: 'bus-cosburn',
+        time: localIso(2026, 9, 20, 10, 0),
+        location: 'EASTDALE AVE AT GOODWOOD PARK CRES',
+        tapOnLocation: 'EASTDALE AVE AT GOODWOOD PARK CRES',
+      }),
+      makeEvent({
+        id: 'bus-ossington',
+        time: localIso(2026, 9, 21, 11, 0),
+        location: 'OSSINGTON AVE AT BLOOR ST W',
+        tapOnLocation: 'OSSINGTON AVE AT BLOOR ST W',
+      }),
+      // Finch Station Bus Terminal resolved to 53 STEELES EAST via Steeles Ave E tap
+      makeEvent({
+        id: 'bus-steeles-e',
+        time: localIso(2026, 9, 23, 8, 10),
+        location: 'STEELES AVE E AT YONGE ST',
+        tapOnLocation: 'STEELES AVE E AT YONGE ST',
+      }),
+      makeEvent({
+        id: 'bus-finch-terminal',
+        time: localIso(2026, 9, 23, 17, 10),
+        location: 'FINCH STATION BUS TERMINAL',
+        tapOnLocation: 'FINCH STATION BUS TERMINAL',
+      }),
+      // Shuttle replacement bus running on King St W -> stays classified as bus and resolves to 504 KING
+      makeEvent({
+        id: 'bus-shuttle-king',
+        time: localIso(2026, 9, 24, 14, 0),
+        location: 'KING ST W AT SPADINA AVE',
+        tapOnLocation: 'KING ST W AT SPADINA AVE',
+        rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '8653' },
+      }),
+    ];
+
+    const summary = computeWrappedSummary(
+      events,
+      'year:2026',
+      easternWallClockToDate(2026, 12, 4, 12, 0),
+    );
+
+    expect(summary.topStreetcarRoutes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: '504 KING', count: 3 }),
+        expect.objectContaining({ label: '506 CARLTON', count: 2 }),
+        expect.objectContaining({ label: '510 SPADINA', count: 2 }),
+      ]),
+    );
+    expect(summary.topStreetcarRoutes[0].label).toBe('504 KING');
+    expect(summary.topBusRoutes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: '29 DUFFERIN', count: 3 }),
+        expect.objectContaining({ label: '53 STEELES EAST', count: 2 }),
+        expect.objectContaining({ label: '87 COSBURN', count: 1 }),
+        expect.objectContaining({ label: '63 OSSINGTON', count: 1 }),
+        expect.objectContaining({ label: '504 KING', count: 1 }),
+      ]),
+    );
+    expect(summary.topBusRoutes[0].label).toBe('29 DUFFERIN');
+  });
+
+  it('disambiguates Union Station Loop, Broadview Station, Blue Night 300, and standalone Finch Bus Terminal safely', () => {
+    // Blue Night 300 bus inferred from Bloor St W stop name without route metadata
+    const blueNightSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'bn-bloor',
+          time: localIso(2026, 9, 22, 1, 30),
+          location: 'BLOOR ST W AT OSSINGTON AVE',
+          tapOnLocation: 'BLOOR ST W AT OSSINGTON AVE',
+        }),
+      ],
+      'year:2026',
+      easternWallClockToDate(2026, 12, 4, 12, 0),
+    );
+    expect(blueNightSummary.topBusRoutes[0]).toMatchObject({
+      label: '300 BLOOR-DANFORTH',
+      count: 1,
+    });
+
+    // UNION STATION fare gate stays subway while UNION STATION LOOP disambiguates to 509 HARBOURFRONT
+    expect(
+      classifyTransitMode(
+        makeEvent({
+          id: 'sub-union-check',
+          time: localIso(2026, 10, 1, 8, 30),
+          location: 'UNION STATION',
+          tapOnLocation: 'UNION STATION',
+        }),
+      ),
+    ).toBe('subway');
+
+    // Rider taking Harbourfront 509 + Union Station + Union Station Loop -> UNION STATION stays subway (excluded from streetcar routes)
+    const harbourfrontSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'h-sub-union',
+          time: localIso(2026, 10, 1, 8, 30),
+          location: 'UNION STATION',
+          tapOnLocation: 'UNION STATION',
+        }),
+        makeEvent({
+          id: 'h-1',
+          time: localIso(2026, 10, 1, 9, 0),
+          location: 'QUEENS QUAY W AT BATHURST ST',
+          tapOnLocation: 'QUEENS QUAY W AT BATHURST ST',
+        }),
+        makeEvent({
+          id: 'h-2',
+          time: localIso(2026, 10, 1, 18, 0),
+          location: 'UNION STATION LOOP',
+          tapOnLocation: 'UNION STATION LOOP',
+        }),
+      ],
+      'year:2026',
+      easternWallClockToDate(2026, 12, 4, 12, 0),
+    );
+    expect(harbourfrontSummary.topStreetcarRoutes).toEqual([
+      expect.objectContaining({
+        label: '509 HARBOURFRONT',
+        count: 2,
+      }),
+    ]);
+
+    // Broadview Station streetcar resolves to 505 DUNDAS for a 505 rider vs 504 KING for a 504 rider
+    const broadview505 = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'b505-1',
+          time: localIso(2026, 10, 2, 9, 0),
+          location: 'DUNDAS ST E AT PARLIAMENT ST',
+          tapOnLocation: 'DUNDAS ST E AT PARLIAMENT ST',
+        }),
+        makeEvent({
+          id: 'b505-2',
+          time: localIso(2026, 10, 2, 17, 0),
+          location: 'BROADVIEW STATION',
+          tapOnLocation: 'BROADVIEW STATION',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '4510' },
+        }),
+      ],
+      'year:2026',
+      easternWallClockToDate(2026, 12, 4, 12, 0),
+    );
+    expect(broadview505.topStreetcarRoutes[0]).toMatchObject({
+      label: '505 DUNDAS',
+      count: 2,
+    });
+
+    // Standalone Finch Station Bus Terminal with no corroborating corridor tap does not fabricate a random route
+    const finchOnly = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'f-only',
+          time: localIso(2026, 10, 3, 12, 0),
+          location: 'FINCH STATION BUS TERMINAL',
+          tapOnLocation: 'FINCH STATION BUS TERMINAL',
+        }),
+      ],
+      'year:2026',
+      easternWallClockToDate(2026, 12, 4, 12, 0),
+    );
+    expect(finchOnly.topBusRoutes).toEqual([]);
+  });
 });
 

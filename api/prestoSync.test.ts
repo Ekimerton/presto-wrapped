@@ -3583,5 +3583,114 @@ describe('handleSyncRequest', () => {
     ).toBe('4512');
     expect(data.events[0].rawDetails?.transitMode).toBe('4');
   });
+
+  it('extracts route from deviceInfo.deviceTopology.routeName and routeNo while ignoring 0 placeholders', async () => {
+    const mobileToken = makeFakeJwt({
+      medias: [JSON.stringify({ mediaId: 'dpan-route' })],
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    const mockFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          '<script>var SETTINGS = {"transId":"tx-route","csrf":"csrf-route","hosts":{"policy":"B2C_1A_MOBILE_SIGNINUP"}};</script>',
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=code-route' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: mobileToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-route',
+                  fpan: '31240100001234005',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T16:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1800,
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'KING ST W AT SPADINA AVE',
+                routeName: '0',
+                deviceInfo: {
+                  deviceTopology: {
+                    routeName: '504 KING',
+                    vehicleId: 4512,
+                  },
+                },
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T18:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1470,
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'DUFFERIN ST AT QUEEN ST W',
+                routeNo: '29 DUFFERIN',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T19:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1140,
+                serviceProviderName: 'Toronto Transit Commission',
+                locationName: 'QUEEN ST W AT SPADINA AVE',
+                routeNumber: '0',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ usages: [], transactions: [] }), {
+        status: 200,
+      });
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'rider@example.com',
+        password: 'password123',
+      }),
+      mockFetch,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{ route: string | null; location: string }>;
+    };
+    expect(data.events.map((e) => e.route)).toEqual([
+      null,
+      '29 DUFFERIN',
+      '504 KING',
+    ]);
+  });
 });
 
