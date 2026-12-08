@@ -10,7 +10,7 @@ import {
   playCue,
   playMechTypeCue,
   playRevealCue,
-  playTtcDoorSound,
+  playTtcDoorCloseSound,
   preloadTtcDoorAudio,
   resetSoundCooldownsForTest,
   setSoundEnabledPref,
@@ -161,7 +161,7 @@ function installMockAudioEnv(
     createGain = vi.fn(() => {
       const gain: MockGain = {
         gain: {
-          value: 0.72,
+          value: 0.075,
           setValueAtTime: vi.fn(),
           cancelScheduledValues: vi.fn(),
           linearRampToValueAtTime: vi.fn(),
@@ -290,11 +290,18 @@ describe('sound manager', () => {
     playRevealCue('subtle');
     playRevealCue('strong');
     expect(cuelumeMocks.play).toHaveBeenCalledTimes(1);
-    expect(cuelumeMocks.play).toHaveBeenCalledWith('ready', { emphasis: 'subtle' });
+    expect(cuelumeMocks.play).toHaveBeenCalledWith('ready', {
+      emphasis: 'subtle',
+      volume: 0.75,
+    });
 
     vi.advanceTimersByTime(501);
     playRevealCue('strong');
     expect(cuelumeMocks.play).toHaveBeenCalledTimes(2);
+    expect(cuelumeMocks.play).toHaveBeenLastCalledWith('ready', {
+      emphasis: 'strong',
+      volume: 0.75,
+    });
   });
 
   it('safely manages defaults, setters, and TTC door helpers in Node without Web Audio', async () => {
@@ -303,12 +310,12 @@ describe('sound manager', () => {
 
     preloadTtcDoorAudio();
     unlockTtcDoorAudio();
-    playTtcDoorSound('open');
-    playTtcDoorSound('close');
+    playTtcDoorCloseSound();
     stopTtcDoorSounds();
 
     const cleanup = initSoundBindings();
     expect(typeof cleanup).toBe('function');
+    expect(cuelumeMocks.setVolume).toHaveBeenCalledWith(1);
     cleanup();
 
     const ready = await setSoundEnabledPref(true);
@@ -317,11 +324,11 @@ describe('sound manager', () => {
     expect(cuelumeMocks.unlock).toHaveBeenCalledTimes(1);
     expect(cuelumeMocks.play).toHaveBeenCalledWith('toggle', {
       direction: 'forward',
-      emphasis: 'subtle',
     });
 
     setSoundThemePref('mech');
     expect(cuelumeMocks.setTheme).toHaveBeenCalledWith('mech');
+    expect(cuelumeMocks.play).toHaveBeenCalledWith('select');
 
     await setSoundEnabledPref(false);
     expect(cuelumeMocks.setEnabled).toHaveBeenCalledWith(false);
@@ -330,37 +337,43 @@ describe('sound manager', () => {
     expect(cuelumeMocks.play).toHaveBeenCalled();
   });
 
-  it('fetches, decodes, plays, replaces, and mutes TTC door sounds with Web Audio', async () => {
+  it('fetches, decodes, plays, replaces, and mutes TTC door-close sound with Web Audio', async () => {
     const env = installMockAudioEnv('running');
 
-    playTtcDoorSound('open');
+    playTtcDoorCloseSound();
     await flushMicrotasks();
 
-    expect(env.fetchMock).toHaveBeenCalledWith('/audio/ttc-doors-open.mp3');
+    expect(env.fetchMock).toHaveBeenCalledTimes(1);
+    expect(env.fetchMock).toHaveBeenCalledWith('/TTC.mp3');
     expect(env.contexts).toHaveLength(1);
     expect(env.contexts[0].decodeAudioData).toHaveBeenCalledTimes(1);
     expect(env.createdSources).toHaveLength(1);
-    const openSource = env.createdSources[0];
-    const openGain = env.createdGains[0];
-    expect(openSource.connect).toHaveBeenCalledWith(openGain);
-    expect(openGain.connect).toHaveBeenCalledWith(env.contexts[0].destination);
-    expect(openSource.start).toHaveBeenCalledWith(0);
+    const firstSource = env.createdSources[0];
+    const firstGain = env.createdGains[0];
+    expect(firstGain.gain.setValueAtTime).toHaveBeenCalledWith(
+      0.075,
+      env.contexts[0].currentTime,
+    );
+    expect(firstSource.connect).toHaveBeenCalledWith(firstGain);
+    expect(firstGain.connect).toHaveBeenCalledWith(env.contexts[0].destination);
+    expect(firstSource.start).toHaveBeenCalledWith(0);
 
-    playTtcDoorSound('close');
+    playTtcDoorCloseSound();
     await flushMicrotasks();
 
-    expect(openGain.gain.linearRampToValueAtTime).toHaveBeenCalled();
-    expect(openSource.stop).toHaveBeenCalled();
-    expect(env.fetchMock).toHaveBeenCalledWith('/audio/ttc-doors-close.mp3');
+    expect(firstGain.gain.linearRampToValueAtTime).toHaveBeenCalled();
+    expect(firstSource.stop).toHaveBeenCalled();
+    expect(env.fetchMock).toHaveBeenCalledTimes(1);
+    expect(env.contexts[0].decodeAudioData).toHaveBeenCalledTimes(1);
     expect(env.createdSources).toHaveLength(2);
-    const closeSource = env.createdSources[1];
-    expect(closeSource.start).toHaveBeenCalledWith(0);
+    const secondSource = env.createdSources[1];
+    expect(secondSource.start).toHaveBeenCalledWith(0);
 
     await setSoundEnabledPref(false);
-    expect(closeSource.stop).toHaveBeenCalled();
+    expect(secondSource.stop).toHaveBeenCalled();
 
     const sourceCountBeforeMutedPlay = env.createdSources.length;
-    playTtcDoorSound('open');
+    playTtcDoorCloseSound();
     await flushMicrotasks();
     expect(env.createdSources.length).toBe(sourceCountBeforeMutedPlay);
   });
@@ -368,9 +381,10 @@ describe('sound manager', () => {
   it('arms gesture unlock when AudioContext stays suspended and flushes pending door audio on unlock', async () => {
     const env = installMockAudioEnv('suspended', { resumeHanging: true });
 
-    playTtcDoorSound('open');
+    playTtcDoorCloseSound();
     await flushMicrotasks();
 
+    expect(env.fetchMock).toHaveBeenCalledWith('/TTC.mp3');
     expect(env.createdSources).toHaveLength(0);
     expect(env.listeners.get('click')?.size).toBe(1);
 
@@ -383,7 +397,7 @@ describe('sound manager', () => {
     unlockTtcDoorAudio();
     await flushMicrotasks();
 
-    // Expect silent iOS primer source + real door-open source
+    // Expect silent iOS primer source + real door-close source
     expect(env.createdSources.length).toBeGreaterThanOrEqual(2);
     const lastSource = env.createdSources[env.createdSources.length - 1];
     expect(lastSource.start).toHaveBeenCalledWith(0);

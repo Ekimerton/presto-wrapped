@@ -16,7 +16,6 @@ import {
   loadSlideDurationSec,
   saveSlideDurationSec,
   TTC_DOOR_CLOSE_DURATION_MS,
-  TTC_DOOR_OPEN_DURATION_MS,
 } from './slideshow.ts';
 import {
   computeWhiteTileVerticalLayout,
@@ -366,25 +365,29 @@ describe('slideshow helpers', () => {
     expect(iosCompactSe.band3TopPx + 36).toBeLessThanOrEqual(559 - 34);
   });
 
-  it('schedules TTC door-open at slide start and door-close before Flair title cards finish', () => {
+  it('schedules TTC door-close before Flair title cards finish', () => {
     const standard = getFlairDoorAudioSchedule(6000);
-    expect(standard.playOpenAtMs).toBe(0);
     expect(standard.playCloseAtMs).toBe(
       6000 - TTC_DOOR_CLOSE_DURATION_MS - FLAIR_DOOR_CLOSE_END_PADDING_MS,
     );
-    expect(standard.playCloseAtMs).toBeGreaterThanOrEqual(
-      TTC_DOOR_OPEN_DURATION_MS,
-    );
+    expect(standard.playCloseAtMs).toBe(2138);
+    expect(standard.playCloseAtMs).toBeGreaterThan(0);
     expect(standard.playCloseAtMs + TTC_DOOR_CLOSE_DURATION_MS).toBeLessThanOrEqual(
       6000,
     );
 
-    for (const shortMs of [4000, 2000]) {
-      const shortSchedule = getFlairDoorAudioSchedule(shortMs);
-      expect(shortSchedule.playOpenAtMs).toBe(0);
-      expect(shortSchedule.playCloseAtMs).toBeGreaterThan(0);
-      expect(shortSchedule.playCloseAtMs).toBeLessThan(shortMs);
-    }
+    const fourSec = getFlairDoorAudioSchedule(4000);
+    expect(fourSec.playCloseAtMs).toBe(
+      4000 - TTC_DOOR_CLOSE_DURATION_MS - FLAIR_DOOR_CLOSE_END_PADDING_MS,
+    );
+    expect(fourSec.playCloseAtMs).toBe(138);
+    expect(fourSec.playCloseAtMs).toBeGreaterThan(0);
+    expect(fourSec.playCloseAtMs + TTC_DOOR_CLOSE_DURATION_MS).toBeLessThanOrEqual(
+      4000,
+    );
+
+    const twoSec = getFlairDoorAudioSchedule(2000);
+    expect(twoSec.playCloseAtMs).toBe(0);
   });
 
   it('schedules mech type cues when text reveals on content slides and excludes flair title slides', () => {

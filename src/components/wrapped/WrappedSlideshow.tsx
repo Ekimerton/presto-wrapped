@@ -33,11 +33,10 @@ import { Switch } from '@/components/ui/switch.tsx';
 import { getEasternDateParts } from '@/lib/easternTime.ts';
 import {
   getCountTapMinGapMs,
-  getSoundEnabled,
   playCountTapCue,
   playCue,
   playMechTypeCue,
-  playTtcDoorSound,
+  playTtcDoorCloseSound,
   preloadTtcDoorAudio,
   stopTtcDoorSounds,
   unlockTtcDoorAudio,
@@ -1033,13 +1032,7 @@ export function WrappedSlideshow({
   }, []);
 
   useEffect(() => {
-    if (!currentSlide?.isFlair) {
-      stopTtcDoorSounds();
-      return;
-    }
-    if (getSoundEnabled()) {
-      playTtcDoorSound('open');
-    }
+    stopTtcDoorSounds();
     return () => {
       stopTtcDoorSounds();
     };
@@ -1053,7 +1046,7 @@ export function WrappedSlideshow({
 
   const handleFlairDoorClose = useCallback(() => {
     if (currentSlide?.isFlair && soundEnabled) {
-      playTtcDoorSound('close');
+      playTtcDoorCloseSound();
     }
   }, [currentSlide?.isFlair, soundEnabled]);
 
@@ -1137,7 +1130,6 @@ export function WrappedSlideshow({
       const next = !prev;
       playCue('toggle', {
         direction: next ? 'back' : 'forward',
-        emphasis: 'subtle',
       });
       return next;
     });

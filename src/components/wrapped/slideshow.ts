@@ -12,12 +12,10 @@ export const CONTENT_BEAT3_DELAY_SEC = 4;
 export const CONTENT_BEAT4_OFFSET_SEC = 0.7;
 export const FLAIR_BEAT2_DELAY_SEC = 0;
 
-export const TTC_DOOR_OPEN_DURATION_MS = 1900;
-export const TTC_DOOR_CLOSE_DURATION_MS = 3450;
+export const TTC_DOOR_CLOSE_DURATION_MS = 3762;
 export const FLAIR_DOOR_CLOSE_END_PADDING_MS = 100;
 
 export interface FlairDoorAudioSchedule {
-  playOpenAtMs: number;
   playCloseAtMs: number;
 }
 
@@ -230,24 +228,16 @@ export function getSlideTextRevealCueDelaysMs(
 
 export function getFlairDoorAudioSchedule(
   slideDurationMs: number,
-  openDurationMs = TTC_DOOR_OPEN_DURATION_MS,
   closeDurationMs = TTC_DOOR_CLOSE_DURATION_MS,
 ): FlairDoorAudioSchedule {
   const safeDurationMs = Math.max(500, Math.round(slideDurationMs));
   const targetCloseAtMs =
     safeDurationMs - closeDurationMs - FLAIR_DOOR_CLOSE_END_PADDING_MS;
-  const minCloseAtMs = Math.min(
-    Math.max(0, Math.round(openDurationMs)),
-    Math.round(safeDurationMs * 0.5),
-  );
   const playCloseAtMs = Math.min(
-    Math.max(minCloseAtMs, targetCloseAtMs),
+    Math.max(0, targetCloseAtMs),
     Math.max(0, safeDurationMs - 250),
   );
-  return {
-    playOpenAtMs: 0,
-    playCloseAtMs,
-  };
+  return { playCloseAtMs };
 }
 
 export function loadSlideDurationSec(): number {
