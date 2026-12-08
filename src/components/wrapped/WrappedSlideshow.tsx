@@ -29,6 +29,7 @@ import {
   type MouseEvent,
   type TouchEvent,
 } from 'react';
+import { MobilePhoneFrame } from '@/components/MobilePhoneFrame.tsx';
 import { Switch } from '@/components/ui/switch.tsx';
 import { getEasternDateParts } from '@/lib/easternTime.ts';
 import {
@@ -2782,19 +2783,19 @@ export function WrappedSlideshow({
   }
 
   return (
-    <div
-      className="flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#F6F5F0] sm:bg-[#E7E4DC] sm:px-4 sm:py-4"
-      aria-label="PRESTO Wrapped slideshow"
+    <MobilePhoneFrame
+      outerAriaLabel="PRESTO Wrapped slideshow"
+      backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
+      frameRef={stageRef}
+      frameId="wrapped-slide-stage"
+      frameClassName="font-wrapped-sans cursor-pointer bg-[#F6F5F0] text-[#141415] select-none"
+      desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
+      frameProps={{
+        onClick: handleStageClick,
+        onTouchStart: handleTouchStart,
+        onTouchEnd: handleTouchEnd,
+      }}
     >
-      {/* 390x844 White Tile Story Canvas */}
-      <div
-        ref={stageRef}
-        id="wrapped-slide-stage"
-        onClick={handleStageClick}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className="font-wrapped-sans relative flex h-full min-h-0 w-full cursor-pointer flex-col overflow-hidden bg-[#F6F5F0] text-[#141415] select-none sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(20,20,21,0.18)] sm:ring-1 sm:ring-[#141415]/10"
-      >
         {/* z-0: Colored TTC Ceramic Tiles (bands on flair + scattered tiles aligned to 6x36 grid) */}
         <div
           className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
@@ -3125,7 +3126,6 @@ export function WrappedSlideshow({
             </motion.div>
           </AnimatePresence>
         </main>
-      </div>
-    </div>
+      </MobilePhoneFrame>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { normalizeProxyBaseUrl, SyncClientError } from '@/apiClient.ts';
+import { MobilePhoneFrame } from '@/components/MobilePhoneFrame.tsx';
 
 interface ConnectSignInScreenProps {
   yearLabel: string;
@@ -88,9 +89,12 @@ export function ConnectSignInScreen({
   const displayedError = localError || errorMessage;
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-hidden bg-[#141415] sm:bg-[#0D0D0E] sm:px-4 sm:py-4">
-      <div className="font-wrapped-sans presto-dot-matrix relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#141415] text-white sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
-        <main className="flex min-h-0 flex-1 flex-col justify-start gap-8 px-6 pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:gap-10 sm:pt-10 sm:pb-8">
+    <MobilePhoneFrame
+      backdropClassName="bg-[#141415] sm:bg-[#0D0D0E]"
+      frameClassName="font-wrapped-sans presto-dot-matrix bg-[#141415] text-white"
+      desktopFrameClassName="shadow-[0_24px_70px_rgba(0,0,0,0.48)] ring-white/10"
+    >
+      <main className="flex min-h-0 flex-1 flex-col justify-start gap-8 px-6 pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:gap-10 sm:pt-10 sm:pb-8">
           <div className="space-y-6">
             <div className="flex items-center">
               <div className="flex items-center gap-2.5">
@@ -326,7 +330,6 @@ export function ConnectSignInScreen({
             </div>
           </div>
         ) : null}
-      </div>
-    </div>
+      </MobilePhoneFrame>
   );
 }

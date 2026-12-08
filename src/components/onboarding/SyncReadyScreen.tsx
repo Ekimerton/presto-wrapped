@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { MobilePhoneFrame } from '@/components/MobilePhoneFrame.tsx';
 import type { SyncProgressEvent } from '@/types.ts';
 import type { WrappedSummary } from '@/wrappedStats.ts';
 import {
@@ -64,8 +65,11 @@ export function SyncReadyScreen({
   );
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-hidden bg-[#141415] sm:bg-[#0D0D0E] sm:px-4 sm:py-4">
-      <div className="font-wrapped-sans presto-dot-matrix relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#141415] text-white sm:max-h-[844px] sm:w-[390px] sm:rounded-[28px] sm:shadow-[0_24px_70px_rgba(0,0,0,0.48)] sm:ring-1 sm:ring-white/10">
+    <MobilePhoneFrame
+      backdropClassName="bg-[#141415] sm:bg-[#0D0D0E]"
+      frameClassName="font-wrapped-sans presto-dot-matrix bg-[#141415] text-white"
+      desktopFrameClassName="shadow-[0_24px_70px_rgba(0,0,0,0.48)] ring-white/10"
+    >
         {isReady && onSwitchAccount ? (
           <button
             id="ready-switch-account-btn"
@@ -213,7 +217,6 @@ export function SyncReadyScreen({
             </button>
           </div>
         </main>
-      </div>
-    </div>
+      </MobilePhoneFrame>
   );
 }
