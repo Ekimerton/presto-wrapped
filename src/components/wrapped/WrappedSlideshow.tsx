@@ -4,19 +4,12 @@ import {
   motion,
   useReducedMotion,
 } from 'framer-motion';
-import type { ThemeName } from 'cuelume';
 import {
   ArrowLeft,
   LayoutList,
-  Minus,
-  MoreHorizontal,
   Pause,
   Play,
-  Plus,
   RotateCcw,
-  Volume2,
-  VolumeX,
-  X,
 } from 'lucide-react';
 import {
   useCallback,
@@ -30,7 +23,6 @@ import {
   type TouchEvent,
 } from 'react';
 import { MobilePhoneFrame } from '@/components/MobilePhoneFrame.tsx';
-import { Switch } from '@/components/ui/switch.tsx';
 import { getEasternDateParts } from '@/lib/easternTime.ts';
 import {
   getCountTapMinGapMs,
@@ -41,7 +33,6 @@ import {
   preloadTtcDoorAudio,
   stopTtcDoorSounds,
   unlockTtcDoorAudio,
-  SOUND_THEMES,
 } from '@/lib/sound.ts';
 import { cn } from '@/lib/utils.ts';
 import {
@@ -50,21 +41,17 @@ import {
   type MonthBucket,
   type RankedStatItem,
   type WrappedPeriod,
-  type WrappedPeriodOption,
   type WrappedSummary,
 } from '@/wrappedStats.ts';
 import { AnimatedNumber } from './AnimatedNumber.tsx';
 import {
   buildWrappedSlides,
-  clampSlideDurationSec,
   getFlairDoorAudioSchedule,
   getNextSlideIndex,
   getPrevSlideIndex,
   getSlideAnimationTimings,
   getSlideDurationMs,
   getSlideTextRevealCueDelaysMs,
-  MAX_SLIDE_DURATION_SEC,
-  MIN_SLIDE_DURATION_SEC,
   type SlideAnimationTimings,
   type WrappedSlideMeta,
 } from './slideshow.ts';
@@ -80,16 +67,9 @@ import {
 interface WrappedSlideshowProps {
   summary: WrappedSummary;
   visibleModes: ModeBreakdownItem[];
-  periodKey: string;
-  availablePeriods: WrappedPeriodOption[];
   effectivePeriod: WrappedPeriod;
-  onSelectPeriod: (period: WrappedPeriod) => void;
   durationSec: number;
-  onDurationSecChange: (nextSec: number) => void;
   soundEnabled: boolean;
-  soundTheme: ThemeName;
-  onToggleSound: (enabled: boolean) => void;
-  onSelectSoundTheme: (theme: ThemeName) => void;
   replayKey: number;
   onReplay: () => void;
   onSwitchToAllPage: () => void;
@@ -898,15 +878,9 @@ function buildRankedListSlide({
 export function WrappedSlideshow({
   summary,
   visibleModes,
-  availablePeriods,
   effectivePeriod,
-  onSelectPeriod,
   durationSec,
-  onDurationSecChange,
   soundEnabled,
-  soundTheme,
-  onToggleSound,
-  onSelectSoundTheme,
   replayKey,
   onReplay,
   onSwitchToAllPage,
@@ -918,7 +892,6 @@ export function WrappedSlideshow({
   const [slideIndex, setSlideIndex] = useState<number>(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [controlsOpen, setControlsOpen] = useState<boolean>(false);
   const [slideRunKey, setSlideRunKey] = useState<number>(0);
   const [viewportMetrics, setViewportMetrics] = useState<{
     stageHeight: number;
@@ -998,7 +971,6 @@ export function WrappedSlideshow({
   const currentSlide: WrappedSlideMeta | undefined = slides[safeIndex];
   const activeAccent = currentSlide?.accentColor ?? '#155748';
   const activeSecondary = currentSlide?.secondaryColor ?? '#B5D36A';
-  const isSlidePaused = isPaused || controlsOpen;
   const activeSlideDurationMs = currentSlide
     ? getSlideDurationMs(currentSlide, durationSec)
     : durationSec * 1000;
@@ -1040,10 +1012,10 @@ export function WrappedSlideshow({
   }, [currentSlide?.id, currentSlide?.isFlair, slideRunKey, replayKey]);
 
   useEffect(() => {
-    if (isSlidePaused || !soundEnabled) {
+    if (isPaused || !soundEnabled) {
       stopTtcDoorSounds();
     }
-  }, [isSlidePaused, soundEnabled]);
+  }, [isPaused, soundEnabled]);
 
   const handleFlairDoorClose = useCallback(() => {
     if (currentSlide?.isFlair && soundEnabled) {
@@ -1155,14 +1127,9 @@ export function WrappedSlideshow({
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
-      } else if (e.key === 'Escape') {
-        if (controlsOpen) {
-          e.preventDefault();
-          setControlsOpen(false);
-        } else if (onExit) {
-          e.preventDefault();
-          onExit();
-        }
+      } else if (e.key === 'Escape' && onExit) {
+        e.preventDefault();
+        onExit();
       } else if (e.key === ' ') {
         if (
           target &&
@@ -1180,7 +1147,7 @@ export function WrappedSlideshow({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [controlsOpen, goNext, goPrev, onExit, togglePaused]);
+  }, [goNext, goPrev, onExit, togglePaused]);
 
   function handleStageClick(e: MouseEvent<HTMLDivElement>) {
     if (swipeHandledRef.current) {
@@ -1198,11 +1165,6 @@ export function WrappedSlideshow({
     }
 
     unlockTtcDoorAudio();
-
-    if (controlsOpen) {
-      setControlsOpen(false);
-      return;
-    }
 
     const selection = window.getSelection()?.toString().trim();
     if (selection) return;
@@ -1227,7 +1189,7 @@ export function WrappedSlideshow({
   function handleTouchEnd(e: TouchEvent<HTMLDivElement>) {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || e.changedTouches.length !== 1 || controlsOpen) return;
+    if (!start || e.changedTouches.length !== 1) return;
 
     const touch = e.changedTouches[0];
     const dx = touch.clientX - start.x;
@@ -2862,7 +2824,7 @@ export function WrappedSlideshow({
             activeColor={
               currentSlide?.section === 'intro' ? activeSecondary : activeAccent
             }
-            isPaused={isSlidePaused}
+            isPaused={isPaused}
             runKey={replayKey + slideRunKey}
             milestoneAtMs={flairDoorSchedule?.playCloseAtMs ?? null}
             onMilestone={handleFlairDoorClose}
@@ -2871,15 +2833,15 @@ export function WrappedSlideshow({
           />
         </header>
 
-        {/* Mobile-only discreet pause/unpause trigger tucked neatly below the progress bar */}
+        {/* Discreet pause/unpause trigger tucked neatly below the progress bar */}
         <button
-          id="wrapped-mobile-play-pause-btn"
+          id="wrapped-play-pause-btn"
           type="button"
           data-no-slide-nav
           aria-pressed={isPaused}
           aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
           onClick={togglePaused}
-          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/70 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:hidden"
+          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/70 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7"
         >
           {isPaused ? (
             <Play className="size-3.5" />
@@ -2887,213 +2849,6 @@ export function WrappedSlideshow({
             <Pause className="size-3.5" />
           )}
         </button>
-
-        {/* Desktop-only discreet options trigger tucked neatly below the progress bar */}
-        <button
-          type="button"
-          data-no-slide-nav
-          aria-expanded={controlsOpen}
-          aria-label="Open slideshow controls"
-          onClick={() => setControlsOpen((v) => !v)}
-          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 hidden size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/60 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7 sm:inline-flex"
-        >
-          <MoreHorizontal className="size-3.5" />
-        </button>
-
-        {/* Desktop-only Discreet Controls Popover when opened via more button */}
-        {controlsOpen ? (
-          <div
-            data-no-slide-nav
-            className="absolute top-[calc(3rem+env(safe-area-inset-top,0px))] right-3 left-3 z-40 hidden max-h-[calc(100%-3.75rem)] overflow-y-auto rounded-2xl border border-[#141415]/15 bg-[#F6F5F0]/95 p-4 text-xs text-[#141415] shadow-xl backdrop-blur-md sm:top-12 sm:block"
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-display text-sm font-extrabold">
-                Slideshow Controls
-              </span>
-              <button
-                type="button"
-                aria-label="Close controls"
-                onClick={() => setControlsOpen(false)}
-                className="inline-flex size-6 items-center justify-center rounded-full text-[#141415]/70 hover:bg-[#141415]/10"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <div className="font-wrapped-mono mb-1.5 text-[10px] font-semibold tracking-wider text-[#141415]/55 uppercase">
-                  Period
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {availablePeriods.map((opt) => {
-                    const active = effectivePeriod === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          onSelectPeriod(opt.id);
-                          setControlsOpen(false);
-                        }}
-                        className={cn(
-                          'font-display rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors',
-                          active
-                            ? 'border-[#141415] bg-[#141415] text-white'
-                            : 'border-[#141415]/15 bg-white/75 text-[#141415]/75 hover:text-[#141415]',
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-display font-bold">Slide Duration</span>
-                <div className="inline-flex items-center rounded-lg border border-[#141415]/15 bg-white/80 p-0.5">
-                  <button
-                    id="wrapped-duration-dec"
-                    type="button"
-                    data-cuelume-select
-                    aria-label="Decrease seconds per slide"
-                    disabled={durationSec <= MIN_SLIDE_DURATION_SEC}
-                    onClick={() =>
-                      onDurationSecChange(clampSlideDurationSec(durationSec - 1))
-                    }
-                    className="inline-flex size-6 items-center justify-center rounded text-[#141415] hover:bg-[#141415]/10 disabled:opacity-40"
-                  >
-                    <Minus className="size-3" />
-                  </button>
-                  <span
-                    id="wrapped-duration-value"
-                    className="font-wrapped-mono min-w-[2.2rem] text-center font-bold tabular-nums"
-                  >
-                    {durationSec}s
-                  </span>
-                  <button
-                    id="wrapped-duration-inc"
-                    type="button"
-                    data-cuelume-select
-                    aria-label="Increase seconds per slide"
-                    disabled={durationSec >= MAX_SLIDE_DURATION_SEC}
-                    onClick={() =>
-                      onDurationSecChange(clampSlideDurationSec(durationSec + 1))
-                    }
-                    className="inline-flex size-6 items-center justify-center rounded text-[#141415] hover:bg-[#141415]/10 disabled:opacity-40"
-                  >
-                    <Plus className="size-3" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  {soundEnabled ? (
-                    <Volume2 className="size-3.5 text-[#155748]" />
-                  ) : (
-                    <VolumeX className="size-3.5 text-[#141415]/50" />
-                  )}
-                  <label
-                    htmlFor="wrapped-sound-toggle"
-                    className="font-display cursor-pointer font-bold"
-                  >
-                    Sound Cues
-                  </label>
-                </div>
-                <Switch
-                  id="wrapped-sound-toggle"
-                  size="sm"
-                  checked={soundEnabled}
-                  aria-label="Toggle interaction sounds"
-                  onCheckedChange={onToggleSound}
-                />
-              </div>
-
-              {soundEnabled ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {SOUND_THEMES.map((themeOpt) => {
-                    const active = soundTheme === themeOpt.id;
-                    return (
-                      <button
-                        key={themeOpt.id}
-                        id={`wrapped-sound-theme-${themeOpt.id}`}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onSelectSoundTheme(themeOpt.id)}
-                        className={cn(
-                          'font-display rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors',
-                          active
-                            ? 'border-[#155748] bg-[#155748] text-white'
-                            : 'border-[#141415]/15 bg-white/75 text-[#141415]/75',
-                        )}
-                      >
-                        {themeOpt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap items-center gap-2 border-t border-[#141415]/10 pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    togglePaused();
-                    setControlsOpen(false);
-                  }}
-                  className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
-                >
-                  {isPaused ? (
-                    <>
-                      <Play className="size-3" />
-                      Resume
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="size-3" />
-                      Pause
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setControlsOpen(false);
-                    onReplay();
-                  }}
-                  className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
-                >
-                  <RotateCcw className="size-3" />
-                  Replay
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setControlsOpen(false);
-                    onSwitchToAllPage();
-                  }}
-                  className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
-                >
-                  <LayoutList className="size-3" />
-                  All Stats
-                </button>
-                {onExit ? (
-                  <button
-                    type="button"
-                    onClick={onExit}
-                    className="font-display inline-flex h-8 items-center gap-1 rounded-lg border border-[#141415]/15 bg-white px-2.5 font-bold"
-                  >
-                    <ArrowLeft className="size-3" />
-                    Back
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        ) : null}
 
         {/* z-20: Main White Tile Slide Content */}
         <main

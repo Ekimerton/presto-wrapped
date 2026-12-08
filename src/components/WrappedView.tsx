@@ -41,7 +41,7 @@ import {
 } from '@/wrappedStats.ts';
 import { AnimatedNumber } from './wrapped/AnimatedNumber.tsx';
 import { RankedList } from './wrapped/RankedList.tsx';
-import { loadSlideDurationSec, saveSlideDurationSec } from './wrapped/slideshow.ts';
+import { loadSlideDurationSec } from './wrapped/slideshow.ts';
 import {
   ModeBreakdownChart,
   MonthlyActivityChart,
@@ -102,7 +102,7 @@ export function WrappedView({
     initialPeriod ?? defaultPeriod,
   );
   const [viewMode, setViewMode] = useState<'slideshow' | 'all'>('slideshow');
-  const [slideDurationSec, setSlideDurationSec] = useState<number>(() =>
+  const [slideDurationSec] = useState<number>(() =>
     loadSlideDurationSec(),
   );
   const [replayKey, setReplayKey] = useState<number>(0);
@@ -256,18 +256,9 @@ export function WrappedView({
           key={`${effectivePeriod}-${replayKey}`}
           summary={summary}
           visibleModes={visibleModes}
-          periodKey={effectivePeriod}
-          availablePeriods={availablePeriods}
           effectivePeriod={effectivePeriod}
-          onSelectPeriod={setSelectedPeriod}
           durationSec={slideDurationSec}
-          onDurationSecChange={(nextSec) =>
-            setSlideDurationSec(saveSlideDurationSec(nextSec))
-          }
           soundEnabled={soundEnabled}
-          soundTheme={soundTheme}
-          onToggleSound={handleToggleSound}
-          onSelectSoundTheme={handleSelectSoundTheme}
           replayKey={replayKey}
           onReplay={handleReplay}
           onSwitchToAllPage={() => {
