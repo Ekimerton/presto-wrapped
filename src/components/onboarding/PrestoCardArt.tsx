@@ -3,43 +3,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { cn } from '@/lib/utils.ts';
 import type { SyncCardFillTarget } from './onboardingState.ts';
 
-interface PrestoTrackMarkProps {
-  primaryColor?: string;
-  secondaryColor?: string;
-  className?: string;
-}
-
-export function PrestoTrackMark({
-  primaryColor = '#141415',
-  secondaryColor = '#1D5244',
-  className,
-}: PrestoTrackMarkProps) {
-  return (
-    <svg
-      viewBox="0 0 120 26"
-      className={cn('shrink-0', className)}
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <path
-        d="M2 10 H24 L36 3 L48 21 H118"
-        stroke={primaryColor}
-        strokeWidth="3.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M2 21 H28 L42 3 L54 12 H108"
-        stroke={secondaryColor}
-        strokeWidth="3.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function PrestoCardFace({
   variant,
   yearLabel,

@@ -306,7 +306,11 @@ export function WrappedView({
                       id="wrapped-heading"
                       className="text-[19px] font-extrabold tracking-tight"
                     >
-                      PRESTO Wrapped
+                      <img
+                        src="/logo-light.png"
+                        alt="PRESTO Wrapped"
+                        className="h-7 w-auto select-none"
+                      />
                     </CardTitle>
                     <CardDescription className="mt-0.5 text-[12.5px]">
                       {summary.periodLabel}

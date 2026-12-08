@@ -9,7 +9,7 @@ import {
   getOnboardingChecklistSteps,
   getSyncCardFillTarget,
 } from './onboardingState.ts';
-import { OnboardingPrestoCard, PrestoTrackMark } from './PrestoCardArt.tsx';
+import { OnboardingPrestoCard } from './PrestoCardArt.tsx';
 
 export type OnboardingScreenMode = 'login' | 'syncing' | 'ready';
 
@@ -165,17 +165,12 @@ export function OnboardingScreen({
     >
       <main className="flex min-h-0 flex-1 flex-col justify-start px-6 pt-[calc(2rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pt-9 sm:pb-7 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3">
         {/* Row 1: Persistent Brand Bar */}
-        <div className="flex h-6 shrink-0 items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <PrestoTrackMark
-              primaryColor="#141415"
-              secondaryColor="#1D5244"
-              className="h-5 w-14"
-            />
-            <span className="font-display text-sm font-black tracking-tight text-[#141415]">
-              PRESTO <span className="text-[#1D5244]">WRAPPED</span>
-            </span>
-          </div>
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2 [@media(max-height:700px)]:h-7">
+          <img
+            src="/logo-light.png"
+            alt="PRESTO Wrapped"
+            className="h-8 w-auto shrink-0 select-none [@media(max-height:700px)]:h-7"
+          />
 
           {isReady && onSwitchAccount ? (
             <button
