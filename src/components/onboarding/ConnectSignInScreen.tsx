@@ -92,10 +92,10 @@ export function ConnectSignInScreen({
   return (
     <MobilePhoneFrame
       backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
-      frameClassName="font-wrapped-sans presto-dot-matrix-light bg-[#F6F5F0] text-[#141415]"
+      frameClassName="font-wrapped-sans bg-[#F6F5F0] text-[#141415]"
       desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
     >
-      <main className="flex min-h-0 flex-1 flex-col justify-between gap-4 px-6 pt-[calc(2rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-5 sm:pt-9 sm:pb-7 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3">
+      <main className="flex min-h-0 flex-1 flex-col justify-start gap-6 px-6 pt-[calc(2rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-7 sm:pt-9 sm:pb-7 [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3">
         <div className="space-y-4 [@media(max-height:700px)]:space-y-2.5">
           <div className="flex items-center">
             <div className="flex items-center gap-2.5">
@@ -113,7 +113,7 @@ export function ConnectSignInScreen({
           <div>
             <h1
               id="connect-heading"
-              className="font-display text-[34px] leading-tight font-black tracking-tight text-[#141415] [@media(max-height:700px)]:text-[30px]"
+              className="font-display text-[34px] leading-tight font-black tracking-tight text-[#141415] [@media(max-height:700px)]:text-[28px]"
             >
               Tap in to unwrap your{' '}
               <span className="text-[#1D5244]">{yearLabel}.</span>
@@ -121,10 +121,7 @@ export function ConnectSignInScreen({
           </div>
         </div>
 
-        <WrappedPrestoCard
-          yearLabel={yearLabel}
-          className="[@media(max-height:700px)]:max-w-[196px]"
-        />
+        <WrappedPrestoCard yearLabel={yearLabel} />
 
         <form
           className="space-y-4 [@media(max-height:700px)]:space-y-2.5"

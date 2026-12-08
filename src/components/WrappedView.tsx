@@ -172,7 +172,7 @@ export function WrappedView({
           outerId="wrapped-empty-state"
           outerAriaLabelledBy="wrapped-heading"
           backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
-          frameClassName="font-wrapped-sans presto-dot-matrix-light bg-[#F6F5F0] text-[#141415]"
+          frameClassName="font-wrapped-sans bg-[#F6F5F0] text-[#141415]"
           desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
         >
             {onExit ? (

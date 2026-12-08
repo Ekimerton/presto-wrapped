@@ -70,7 +70,7 @@ export function SyncReadyScreen({
   return (
     <MobilePhoneFrame
       backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
-      frameClassName="font-wrapped-sans presto-dot-matrix-light bg-[#F6F5F0] text-[#141415]"
+      frameClassName="font-wrapped-sans bg-[#F6F5F0] text-[#141415]"
       desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
     >
       {isReady && onSwitchAccount ? (
@@ -113,7 +113,6 @@ export function SyncReadyScreen({
             isReady={isReady}
             fillTarget={fillTarget}
             onClick={isReady ? onGetStarted : undefined}
-            className="[@media(max-height:700px)]:max-w-[224px]"
           />
 
           <ul className="space-y-3 text-sm [@media(max-height:700px)]:space-y-2.5">

@@ -39,13 +39,18 @@ export function PrestoTrackMark({
   );
 }
 
-function PrestoCardFace({ variant }: { variant: 'filled' | 'ghost' }) {
+function PrestoCardFace({
+  variant,
+  yearLabel,
+}: {
+  variant: 'filled' | 'ghost';
+  yearLabel: string;
+}) {
   const gradId = useId();
   const isFilled = variant === 'filled';
   const limeStroke = isFilled ? '#BAD879' : 'rgba(20, 20, 21, 0.10)';
   const whiteStroke = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.14)';
   const wordmarkFill = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.16)';
-  const dotsFill = isFilled ? '#828282' : 'rgba(20, 20, 21, 0.12)';
   const prestoFill = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.14)';
 
   return (
@@ -82,7 +87,7 @@ function PrestoCardFace({ variant }: { variant: 'filled' | 'ghost' }) {
         strokeLinejoin="round"
       />
       <path
-        d="M42 71.5 H78 L112 41 L132 56 H391"
+        d="M42 71.5 H78 L112 41 L132 56 H456"
         stroke={whiteStroke}
         strokeWidth="9.5"
         strokeLinecap="butt"
@@ -91,22 +96,16 @@ function PrestoCardFace({ variant }: { variant: 'filled' | 'ghost' }) {
 
       <text
         x="526"
-        y="60.5"
+        y="61"
         textAnchor="end"
         fill={wordmarkFill}
-        fontSize="19"
+        fontSize="20"
         fontWeight="800"
-        letterSpacing="1.1"
+        letterSpacing="1.2"
         style={{ fontFamily: 'var(--font-display)' }}
       >
-        METROLINX
+        {yearLabel}
       </text>
-
-      {/* Braille "P" tactile dots */}
-      <circle cx="496" cy="90" r="4.2" fill={dotsFill} />
-      <circle cx="510" cy="90" r="4.2" fill={dotsFill} />
-      <circle cx="496" cy="105" r="4.2" fill={dotsFill} />
-      <circle cx="496" cy="120" r="4.2" fill={dotsFill} />
 
       <text
         x="528"
@@ -136,42 +135,42 @@ export function WrappedPrestoCard({
   return (
     <div
       className={cn(
-        'relative mx-auto w-full max-w-[262px] py-2 select-none',
+        'relative mx-auto w-full py-1 select-none',
         className,
       )}
       aria-hidden="true"
     >
       <div className="relative aspect-[564/354] w-full -rotate-[2deg]">
         <div className="relative h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/15 shadow-[0_16px_32px_rgba(20,20,21,0.22)]">
-          <PrestoCardFace variant="filled" />
+          <PrestoCardFace variant="filled" yearLabel={yearLabel} />
         </div>
 
         {/* Lower dark green ribbon */}
         <div
-          className="absolute top-[53%] -right-3 -left-3 z-10 flex h-[28px] -rotate-[1deg] items-center px-5 shadow-[0_4px_10px_rgba(20,20,21,0.28)]"
+          className="absolute top-[53%] -right-2.5 -left-2.5 z-10 flex h-[32px] -rotate-[1deg] items-center px-5 shadow-[0_4px_10px_rgba(20,20,21,0.28)]"
           style={{
             background: 'linear-gradient(90deg, #1F5647 0%, #17463A 100%)',
           }}
         >
-          <span className="font-wrapped-mono text-[10.5px] leading-none font-bold tracking-[0.14em] text-white uppercase">
+          <span className="font-wrapped-mono text-[11px] leading-none font-bold tracking-[0.14em] text-white uppercase">
             {yearLabel} WRAPPED
           </span>
         </div>
 
         {/* Upper festive crimson red ribbon */}
         <div
-          className="absolute top-[35%] -right-3 -left-3 z-20 flex h-[30px] rotate-[8.5deg] items-center justify-between px-5 shadow-[0_6px_14px_rgba(20,20,21,0.34)]"
+          className="absolute top-[35%] -right-2.5 -left-2.5 z-20 flex h-[34px] rotate-[8.5deg] items-center justify-between px-5 shadow-[0_6px_14px_rgba(20,20,21,0.34)]"
           style={{
             background: 'linear-gradient(90deg, #BA2E25 0%, #9E221A 100%)',
           }}
         >
-          <span className="font-wrapped-mono text-[10.5px] leading-none font-bold tracking-[0.14em] text-white uppercase">
+          <span className="font-wrapped-mono text-[11px] leading-none font-bold tracking-[0.14em] text-white uppercase">
             UNWRAP YOUR YEAR
           </span>
 
           <svg
             viewBox="0 0 46 22"
-            className="h-[18px] w-[38px] shrink-0"
+            className="h-[20px] w-[42px] shrink-0"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
           >
@@ -372,7 +371,7 @@ export function UnwrappedPrestoCard({
     <>
       {/* Unfilled base shell */}
       <div className="relative h-full w-full">
-        <PrestoCardFace variant="ghost" />
+        <PrestoCardFace variant="ghost" yearLabel={yearLabel} />
         {!isSettledReady ? (
           <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#1D5244]/75 tabular-nums uppercase">
             SYNCING {fillPct}%
@@ -386,7 +385,7 @@ export function UnwrappedPrestoCard({
         style={{ clipPath: `inset(0 0 ${bottomClipPct}% 0)` }}
         aria-hidden="true"
       >
-        <PrestoCardFace variant="filled" />
+        <PrestoCardFace variant="filled" yearLabel={yearLabel} />
         {!isSettledReady ? (
           <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#BAD879] tabular-nums uppercase">
             SYNCING {fillPct}%
@@ -411,7 +410,7 @@ export function UnwrappedPrestoCard({
   );
 
   const sharedClasses = cn(
-    'relative mx-auto block aspect-[564/354] w-full max-w-[266px] overflow-hidden rounded-[16px] border border-[#141415]/12 text-left shadow-[0_14px_28px_rgba(20,20,21,0.16)] select-none',
+    'relative mx-auto block aspect-[564/354] w-full overflow-hidden rounded-[16px] border border-[#141415]/12 text-left shadow-[0_14px_28px_rgba(20,20,21,0.16)] select-none',
     className,
   );
 
