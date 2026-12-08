@@ -31,11 +31,10 @@ import {
 } from 'react';
 import { Switch } from '@/components/ui/switch.tsx';
 import {
-  getSoundEnabled,
   playCountCue,
   playCue,
   playRevealCue,
-  playTtcDoorSound,
+  playTtcDoorCloseSound,
   preloadTtcDoorAudio,
   stopTtcDoorSounds,
   unlockTtcDoorAudio,
@@ -958,13 +957,7 @@ export function WrappedSlideshow({
   }, []);
 
   useEffect(() => {
-    if (!currentSlide?.isFlair) {
-      stopTtcDoorSounds();
-      return;
-    }
-    if (getSoundEnabled()) {
-      playTtcDoorSound('open');
-    }
+    stopTtcDoorSounds();
     return () => {
       stopTtcDoorSounds();
     };
@@ -978,7 +971,7 @@ export function WrappedSlideshow({
 
   const handleFlairDoorClose = useCallback(() => {
     if (currentSlide?.isFlair && soundEnabled) {
-      playTtcDoorSound('close');
+      playTtcDoorCloseSound();
     }
   }, [currentSlide?.isFlair, soundEnabled]);
 
@@ -1027,10 +1020,7 @@ export function WrappedSlideshow({
       setIsPaused(false);
       if (slides[next]?.id === 'finale') {
         playRevealCue('normal');
-      } else if (
-        !slides[next]?.isFlair &&
-        !(isAuto && currentSlide?.isFlair)
-      ) {
+      } else if (!(isAuto && currentSlide?.isFlair)) {
         playCue('navigate', { direction: 'forward', emphasis: 'subtle' });
       }
     },
@@ -1044,9 +1034,7 @@ export function WrappedSlideshow({
     if (safeIndex === 0) {
       setSlideRunKey((k) => k + 1);
       setDirection(-1);
-      if (!slides[0]?.isFlair) {
-        playCue('navigate', { direction: 'back', emphasis: 'subtle' });
-      }
+      playCue('navigate', { direction: 'back', emphasis: 'subtle' });
       return;
     }
 
@@ -1054,9 +1042,7 @@ export function WrappedSlideshow({
     setDirection(-1);
     setSlideIndex(prev);
     setIsPaused(false);
-    if (!slides[prev]?.isFlair) {
-      playCue('navigate', { direction: 'back', emphasis: 'subtle' });
-    }
+    playCue('navigate', { direction: 'back', emphasis: 'subtle' });
   }, [safeIndex, slides]);
 
   const jumpToSlide = useCallback(
@@ -1077,7 +1063,6 @@ export function WrappedSlideshow({
       const next = !prev;
       playCue('toggle', {
         direction: next ? 'back' : 'forward',
-        emphasis: 'subtle',
       });
       return next;
     });

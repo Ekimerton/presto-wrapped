@@ -14,19 +14,17 @@ import {
 
 const ENABLED_STORAGE_KEY = 'presto_wrapped.sound.enabled';
 const THEME_STORAGE_KEY = 'presto_wrapped.sound.theme';
-const DEFAULT_VOLUME = 0.75;
+// Loudness-equalized via ITU-R BS.1770-4 K-weighted measurements:
+// cuelume cues calibrate around -31..-34 LUFS (max 100ms) at volume=1,
+// while public/TTC.mp3 peaks at -0.1 dBFS (-4.8 LUFS 100ms) and needs -22.5 dB.
+const DEFAULT_VOLUME = 1;
+const REVEAL_CUE_VOLUME = 0.75;
 const COUNT_CUE_COOLDOWN_MS = 450;
 const REVEAL_CUE_COOLDOWN_MS = 500;
 
-// CC0 1.0 Public Domain field recordings from Freesound (TRP/616526 & TRP/717593)
-export type TtcDoorSoundKind = 'open' | 'close';
+const TTC_DOOR_CLOSE_AUDIO_URL = '/TTC.mp3';
 
-const TTC_DOOR_AUDIO_URLS: Record<TtcDoorSoundKind, string> = {
-  open: '/audio/ttc-doors-open.mp3',
-  close: '/audio/ttc-doors-close.mp3',
-};
-
-const TTC_DOOR_GAIN = 0.72;
+const TTC_DOOR_GAIN = 0.075;
 const TTC_DOOR_STOP_FADE_SEC = 0.04;
 const TTC_DOOR_STALE_MS = 1500;
 const DOOR_GESTURE_EVENTS = ['touchend', 'pointerdown', 'click', 'keydown'] as const;
@@ -48,15 +46,11 @@ interface DoorVoice {
 }
 
 let doorContext: AudioContext | null = null;
-let rawDoorBuffers: Partial<Record<TtcDoorSoundKind, Promise<ArrayBuffer | null>>> = {};
-let decodedDoorBuffers = new WeakMap<
-  AudioContext,
-  Partial<Record<TtcDoorSoundKind, AudioBuffer>>
->();
+let rawDoorCloseBuffer: Promise<ArrayBuffer | null> | null = null;
+let decodedDoorCloseBuffers = new WeakMap<AudioContext, AudioBuffer>();
 let activeDoorVoice: DoorVoice | null = null;
 let doorPlayGeneration = 0;
 let pendingDoorPlay: {
-  kind: TtcDoorSoundKind;
   generation: number;
   requestedAt: number;
 } | null = null;
@@ -108,54 +102,45 @@ function getDoorAudioContext(): AudioContext | null {
   }
 }
 
-function fetchDoorArrayBuffer(
-  kind: TtcDoorSoundKind,
-): Promise<ArrayBuffer | null> {
+function fetchDoorCloseArrayBuffer(): Promise<ArrayBuffer | null> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') {
     return Promise.resolve(null);
   }
 
-  const existing = rawDoorBuffers[kind];
-  if (existing) return existing;
+  if (rawDoorCloseBuffer) return rawDoorCloseBuffer;
 
-  const pending = fetch(TTC_DOOR_AUDIO_URLS[kind])
+  const pending = fetch(TTC_DOOR_CLOSE_AUDIO_URL)
     .then((res) => {
       if (!res.ok) {
-        delete rawDoorBuffers[kind];
+        rawDoorCloseBuffer = null;
         return null;
       }
       return res.arrayBuffer();
     })
     .catch(() => {
-      delete rawDoorBuffers[kind];
+      rawDoorCloseBuffer = null;
       return null;
     });
 
-  rawDoorBuffers[kind] = pending;
+  rawDoorCloseBuffer = pending;
   return pending;
 }
 
-async function getDecodedDoorBuffer(
+async function getDecodedDoorCloseBuffer(
   ctx: AudioContext,
-  kind: TtcDoorSoundKind,
 ): Promise<AudioBuffer | null> {
-  let ctxCache = decodedDoorBuffers.get(ctx);
-  if (ctxCache?.[kind]) {
-    return ctxCache[kind] ?? null;
+  const cached = decodedDoorCloseBuffers.get(ctx);
+  if (cached) {
+    return cached;
   }
 
-  const raw = await fetchDoorArrayBuffer(kind);
+  const raw = await fetchDoorCloseArrayBuffer();
   if (!raw) return null;
 
   try {
     const cloned = typeof raw.slice === 'function' ? raw.slice(0) : raw;
     const decoded = await ctx.decodeAudioData(cloned);
-    ctxCache = decodedDoorBuffers.get(ctx);
-    if (!ctxCache) {
-      ctxCache = {};
-      decodedDoorBuffers.set(ctx, ctxCache);
-    }
-    ctxCache[kind] = decoded;
+    decodedDoorCloseBuffers.set(ctx, decoded);
     return decoded;
   } catch {
     return null;
@@ -246,7 +231,7 @@ function flushPendingDoorPlay(): void {
   if (!ctx || ctx.state !== 'running') return;
 
   disarmDoorGestureUnlock();
-  void getDecodedDoorBuffer(ctx, pending.kind).then((buffer) => {
+  void getDecodedDoorCloseBuffer(ctx).then((buffer) => {
     if (!buffer) return;
     startDecodedDoorVoice(ctx, buffer, pending.generation);
   });
@@ -254,8 +239,7 @@ function flushPendingDoorPlay(): void {
 
 export function preloadTtcDoorAudio(): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return;
-  void fetchDoorArrayBuffer('open');
-  void fetchDoorArrayBuffer('close');
+  void fetchDoorCloseArrayBuffer();
 }
 
 function resumeDoorAudioContext(): void {
@@ -336,7 +320,7 @@ export function stopTtcDoorSounds(): void {
   }
 }
 
-export function playTtcDoorSound(kind: TtcDoorSoundKind): void {
+export function playTtcDoorCloseSound(): void {
   if (!getSoundEnabled()) return;
 
   stopTtcDoorSounds();
@@ -346,7 +330,7 @@ export function playTtcDoorSound(kind: TtcDoorSoundKind): void {
   if (!ctx) return;
 
   void (async () => {
-    const buffer = await getDecodedDoorBuffer(ctx, kind);
+    const buffer = await getDecodedDoorCloseBuffer(ctx);
     if (
       !buffer ||
       generation !== doorPlayGeneration ||
@@ -357,7 +341,7 @@ export function playTtcDoorSound(kind: TtcDoorSoundKind): void {
     }
 
     if (ctx.state !== 'running') {
-      pendingDoorPlay = { kind, generation, requestedAt };
+      pendingDoorPlay = { generation, requestedAt };
       armDoorGestureUnlock();
       if (typeof ctx.resume === 'function') {
         try {
@@ -427,7 +411,7 @@ export async function setSoundEnabledPref(enabled: boolean): Promise<boolean> {
     }
     resumeDoorAudioContext();
     const ready = await unlock();
-    play('toggle', { direction: 'forward', emphasis: 'subtle' });
+    play('toggle', { direction: 'forward' });
     return ready;
   } catch {
     return false;
@@ -440,7 +424,7 @@ export function setSoundThemePref(theme: ThemeName): void {
   try {
     setTheme(theme);
     if (getSoundEnabled()) {
-      play('select', { emphasis: 'subtle' });
+      play('select');
     }
   } catch {
     // No-op when Web Audio unavailable
@@ -480,7 +464,7 @@ export function playRevealCue(emphasis: Emphasis = 'subtle'): void {
   lastRevealCueAt = now;
 
   try {
-    play('ready', { emphasis });
+    play('ready', { emphasis, volume: REVEAL_CUE_VOLUME });
   } catch {
     // Safe fallback
   }
@@ -491,8 +475,8 @@ export function resetSoundCooldownsForTest(): void {
   lastRevealCueAt = -Infinity;
   stopTtcDoorSounds();
   disarmDoorGestureUnlock();
-  rawDoorBuffers = {};
-  decodedDoorBuffers = new WeakMap();
+  rawDoorCloseBuffer = null;
+  decodedDoorCloseBuffers = new WeakMap();
   if (doorContext && typeof doorContext.close === 'function') {
     try {
       void doorContext.close();
