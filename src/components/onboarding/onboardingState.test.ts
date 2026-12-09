@@ -7,6 +7,7 @@ import {
   getOnboardingYearLabel,
   getSyncCardFillTarget,
   resolveGetStartedPeriod,
+  resolveOnboardingViewState,
 } from './onboardingState.ts';
 
 function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
@@ -151,6 +152,36 @@ describe('onboardingState helpers', () => {
         label: 'Counting your free 2-hour transfers…',
         status: 'pending',
         badge: 'NEXT',
+      },
+      {
+        id: 'signs',
+        label: 'Queuing your 2026 station signs…',
+        status: 'pending',
+        badge: 'WAIT',
+      },
+    ]);
+
+    expect(
+      getOnboardingChecklistSteps({
+        phase: 'syncing',
+        mode: 'real',
+        progress: { stage: 'cards', message: 'Found 1 card…' },
+        demoStep: 0,
+        summary: null,
+        yearLabel: '2026',
+      }),
+    ).toEqual([
+      {
+        id: 'validate',
+        label: 'Validating card at Union Station…',
+        status: 'done',
+        badge: 'DONE',
+      },
+      {
+        id: 'transfers',
+        label: 'Counting your free 2-hour transfers…',
+        status: 'active',
+        badge: 'LIVE',
       },
       {
         id: 'signs',
@@ -342,5 +373,65 @@ describe('onboardingState helpers', () => {
     expect(demo1.minProgress).toBeLessThan(demo2.minProgress);
     expect(demo2.ceilingProgress).toBeLessThan(1);
     expect(demoReady).toEqual({ minProgress: 1, ceilingProgress: 1 });
+  });
+
+  it('keeps initial auth loading on the login screen until cards are validated', () => {
+    expect(
+      resolveOnboardingViewState({
+        hasDataset: false,
+        isSyncing: false,
+        syncProgress: null,
+      }),
+    ).toEqual({ mode: 'login', isAuthenticating: false });
+
+    expect(
+      resolveOnboardingViewState({
+        hasDataset: false,
+        isSyncing: true,
+        syncProgress: null,
+      }),
+    ).toEqual({ mode: 'login', isAuthenticating: true });
+
+    expect(
+      resolveOnboardingViewState({
+        hasDataset: false,
+        isSyncing: true,
+        syncProgress: { stage: 'auth', message: 'Signing in to PRESTO…' },
+      }),
+    ).toEqual({ mode: 'login', isAuthenticating: true });
+
+    expect(
+      resolveOnboardingViewState({
+        hasDataset: false,
+        isSyncing: true,
+        syncProgress: { stage: 'cards', message: 'Found 1 card…' },
+      }),
+    ).toEqual({ mode: 'syncing', isAuthenticating: false });
+
+    for (const stage of ['pages', 'backfill', 'enrich'] as const) {
+      expect(
+        resolveOnboardingViewState({
+          hasDataset: false,
+          isSyncing: true,
+          syncProgress: { stage, message: 'Loading…' },
+        }),
+      ).toEqual({ mode: 'syncing', isAuthenticating: false });
+    }
+
+    expect(
+      resolveOnboardingViewState({
+        hasDataset: true,
+        isSyncing: false,
+        syncProgress: null,
+      }),
+    ).toEqual({ mode: 'ready', isAuthenticating: false });
+
+    expect(
+      resolveOnboardingViewState({
+        hasDataset: true,
+        isSyncing: true,
+        syncProgress: { stage: 'auth', message: 'Signing in to PRESTO…' },
+      }),
+    ).toEqual({ mode: 'syncing', isAuthenticating: false });
   });
 });

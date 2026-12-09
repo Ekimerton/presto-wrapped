@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { normalizeProxyBaseUrl, SyncClientError } from '@/apiClient.ts';
 import { MobilePhoneFrame } from '@/components/MobilePhoneFrame.tsx';
@@ -8,13 +9,15 @@ import {
   buildReadyWhimsyCopy,
   getOnboardingChecklistSteps,
   getSyncCardFillTarget,
+  type OnboardingScreenMode,
 } from './onboardingState.ts';
 import { OnboardingPrestoCard } from './PrestoCardArt.tsx';
 
-export type OnboardingScreenMode = 'login' | 'syncing' | 'ready';
+export type { OnboardingScreenMode };
 
 interface OnboardingScreenProps {
   mode: OnboardingScreenMode;
+  isAuthenticating?: boolean;
   syncMode: 'real' | 'demo';
   yearLabel: string;
   initialEmail: string;
@@ -36,6 +39,7 @@ interface OnboardingScreenProps {
 
 export function OnboardingScreen({
   mode,
+  isAuthenticating = false,
   syncMode,
   yearLabel,
   initialEmail,
@@ -61,6 +65,15 @@ export function OnboardingScreen({
   const [showProxyField, setShowProxyField] = useState(Boolean(proxyBaseUrl));
   const [proxyInput, setProxyInput] = useState(proxyBaseUrl);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [prevMode, setPrevMode] = useState(mode);
+
+  if (mode !== prevMode) {
+    setPrevMode(mode);
+    if (mode !== 'login') {
+      setPassword('');
+      setShowPassword(false);
+    }
+  }
 
   useEffect(() => {
     if (!infoOpen) return;
@@ -75,6 +88,7 @@ export function OnboardingScreen({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isAuthenticating) return;
     const cleanedEmail = email.trim();
     if (!cleanedEmail || !password) return;
 
@@ -92,12 +106,10 @@ export function OnboardingScreen({
     }
 
     setLocalError(null);
-    const submittedPassword = password;
-    setPassword('');
     onProxyBaseUrlChange(normalizedProxy);
     onStartRealSync({
       email: cleanedEmail,
-      password: submittedPassword,
+      password,
       proxyBaseUrl: normalizedProxy,
     });
   }
@@ -217,6 +229,13 @@ export function OnboardingScreen({
                 onSubmit={handleSubmit}
                 noValidate
               >
+                <p
+                  id="login-intro-copy"
+                  className="text-sm leading-snug text-[#141415]/65 [@media(max-height:700px)]:text-xs"
+                >
+                  Sign in with your PRESTO account to see your {yearLabel} transit recap.
+                </p>
+
                 {displayedError ? (
                   <div
                     id="sync-error-alert"
@@ -244,7 +263,8 @@ export function OnboardingScreen({
                       autoCapitalize="none"
                       spellCheck={false}
                       placeholder="you@example.com"
-                      className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 [@media(max-height:700px)]:py-2.5"
+                      disabled={isAuthenticating}
+                      className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required
@@ -265,7 +285,8 @@ export function OnboardingScreen({
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
                         placeholder="••••••••••••"
-                        className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 pr-16 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 [@media(max-height:700px)]:py-2.5"
+                        disabled={isAuthenticating}
+                        className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 pr-16 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
@@ -273,9 +294,10 @@ export function OnboardingScreen({
                       <button
                         id="toggle-password-visibility"
                         type="button"
+                        disabled={isAuthenticating}
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#1D5244] transition-colors hover:text-[#155748]"
+                        className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#1D5244] transition-colors hover:text-[#155748] disabled:opacity-45"
                       >
                         {showPassword ? 'Hide' : 'Show'}
                       </button>
@@ -283,8 +305,9 @@ export function OnboardingScreen({
                     <button
                       id="login-info-btn"
                       type="button"
+                      disabled={isAuthenticating}
                       onClick={() => setInfoOpen(true)}
-                      className="font-wrapped-mono mt-2 inline-flex items-center gap-1.5 text-xs text-[#1D5244] underline underline-offset-4 transition-colors hover:text-[#155748]"
+                      className="font-wrapped-mono mt-2 inline-flex items-center gap-1.5 text-xs text-[#1D5244] underline underline-offset-4 transition-colors hover:text-[#155748] disabled:opacity-45"
                     >
                       About your login info
                     </button>
@@ -296,11 +319,34 @@ export function OnboardingScreen({
                     id="sync-submit-btn"
                     type="submit"
                     data-cuelume-tap
-                    disabled={!email.trim() || !password}
-                    className="font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-colors hover:bg-[#C0D87C] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:py-3"
+                    aria-busy={isAuthenticating}
+                    data-authenticating={isAuthenticating ? 'true' : undefined}
+                    disabled={isAuthenticating || !email.trim() || !password}
+                    className={
+                      isAuthenticating
+                        ? 'font-display presto-lime-btn-shadow presto-btn-shimmer relative flex w-full cursor-wait items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-colors [@media(max-height:700px)]:py-3'
+                        : 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-colors hover:bg-[#C0D87C] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:py-3'
+                    }
                   >
-                    <span>Tap In &amp; Unwrap {yearLabel}</span>
-                    <span aria-hidden="true">→</span>
+                    {isAuthenticating ? (
+                      <>
+                        <Loader2
+                          className={
+                            prefersReducedMotion
+                              ? 'relative z-10 h-4 w-4 shrink-0'
+                              : 'relative z-10 h-4 w-4 shrink-0 animate-spin'
+                          }
+                          strokeWidth={2.5}
+                          aria-hidden="true"
+                        />
+                        <span className="relative z-10">Signing in…</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Tap In &amp; Unwrap {yearLabel}</span>
+                        <span aria-hidden="true">→</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </motion.form>

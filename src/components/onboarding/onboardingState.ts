@@ -2,6 +2,7 @@ import { getEasternDateParts } from '@/lib/easternTime.ts';
 import type { SyncProgressEvent } from '@/types.ts';
 import type { WrappedPeriod, WrappedSummary } from '@/wrappedStats.ts';
 
+export type OnboardingScreenMode = 'login' | 'syncing' | 'ready';
 export type OnboardingPhase = 'syncing' | 'ready';
 export type OnboardingStepStatus = 'pending' | 'active' | 'done';
 
@@ -10,6 +11,33 @@ export interface OnboardingChecklistStep {
   label: string;
   status: OnboardingStepStatus;
   badge: string;
+}
+
+export function resolveOnboardingViewState(params: {
+  hasDataset: boolean;
+  isSyncing: boolean;
+  syncProgress: SyncProgressEvent | null;
+}): {
+  mode: OnboardingScreenMode;
+  isAuthenticating: boolean;
+} {
+  const { hasDataset, isSyncing, syncProgress } = params;
+  if (!isSyncing) {
+    return {
+      mode: hasDataset ? 'ready' : 'login',
+      isAuthenticating: false,
+    };
+  }
+  if (!hasDataset && (!syncProgress || syncProgress.stage === 'auth')) {
+    return {
+      mode: 'login',
+      isAuthenticating: true,
+    };
+  }
+  return {
+    mode: 'syncing',
+    isAuthenticating: false,
+  };
 }
 
 export function resolveGetStartedPeriod(referenceNow: number): WrappedPeriod {
@@ -164,7 +192,7 @@ export function getOnboardingChecklistSteps(params: {
   }
 
   const stage = progress?.stage ?? 'auth';
-  if (stage === 'auth' || stage === 'cards') {
+  if (stage === 'auth') {
     return [
       {
         id: 'validate',
@@ -187,7 +215,7 @@ export function getOnboardingChecklistSteps(params: {
     ];
   }
 
-  if (stage === 'pages' || stage === 'backfill') {
+  if (stage === 'cards' || stage === 'pages' || stage === 'backfill') {
     const eventsLoaded = progress?.eventsLoaded ?? 0;
     const transferLabel =
       eventsLoaded > 0

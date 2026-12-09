@@ -1959,3 +1959,34 @@
     transform: translate3d(0, 0, 0);
   }
 }
+
+@keyframes prestoBtnShimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.presto-btn-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.32) 50%,
+    transparent 100%
+  );
+  animation: prestoBtnShimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presto-btn-shimmer::after {
+    animation: none;
+    opacity: 0;
+  }
+}

@@ -8,6 +8,7 @@ import {
 import {
   getOnboardingYearLabel,
   resolveGetStartedPeriod,
+  resolveOnboardingViewState,
 } from './components/onboarding/onboardingState.ts';
 import { OnboardingScreen } from './components/onboarding/OnboardingScreen.tsx';
 import { WrappedView } from './components/WrappedView.tsx';
@@ -179,6 +180,7 @@ export function App() {
     password: string;
     proxyBaseUrl: string;
   }) {
+    if (syncSession !== null) return;
     setConnectEmail(credentials.email);
     setConnectError(null);
     handleSaveProxyUrl(credentials.proxyBaseUrl);
@@ -247,9 +249,16 @@ export function App() {
     );
   }
 
+  const onboardingViewState = resolveOnboardingViewState({
+    hasDataset: Boolean(dataset),
+    isSyncing: syncSession !== null,
+    syncProgress: syncSession?.progress ?? null,
+  });
+
   return (
     <OnboardingScreen
-      mode={syncSession !== null ? 'syncing' : !dataset ? 'login' : 'ready'}
+      mode={onboardingViewState.mode}
+      isAuthenticating={onboardingViewState.isAuthenticating}
       syncMode={syncSession ? syncSession.mode : dataset?.isDemo ? 'demo' : 'real'}
       yearLabel={onboardingYearLabel}
       initialEmail={connectEmail}
