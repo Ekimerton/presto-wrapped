@@ -184,43 +184,14 @@ export function OnboardingScreen({
           ) : null}
         </div>
 
-        {/* Row 2: Fixed-Height 2-Line Headline Slot */}
-        <div className="mt-4 h-[86px] shrink-0 [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:h-[66px]">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={mode}
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-              transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
-            >
-              {isLogin ? (
-                <h1
-                  id="connect-heading"
-                  className="font-display text-[30px] leading-tight font-black tracking-tight text-[#141415] min-[380px]:text-[34px] [@media(max-height:700px)]:text-[26px]"
-                >
-                  Tap in to unwrap your{' '}
-                  <span className="text-[#1D5244]">{yearLabel}.</span>
-                </h1>
-              ) : isReady ? (
-                <h1 className="font-display text-[30px] leading-tight font-black tracking-tight text-[#141415] min-[380px]:text-[34px] [@media(max-height:700px)]:text-[26px]">
-                  Mind the gap—your{' '}
-                  <span className="text-[#1D5244]">{yearLabel}</span> is ready.
-                </h1>
-              ) : (
-                <h1 className="font-display text-[30px] leading-tight font-black tracking-tight text-[#141415] min-[380px]:text-[34px] [@media(max-height:700px)]:text-[26px]">
-                  All aboard—pulling your{' '}
-                  <span className="text-[#1D5244]">{yearLabel}</span> rides.
-                </h1>
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
+        <h1 id="connect-heading" className="sr-only">
+          PRESTO Wrapped {yearLabel}
+        </h1>
 
-        {/* Row 3: Fixed Full-Width PRESTO Card Slot */}
+        {/* Fixed Full-Width PRESTO Card Slot */}
         <div
           data-onboarding-card-slot
-          className="mt-5 shrink-0 sm:mt-6 [@media(max-height:700px)]:mt-2"
+          className="mt-7 shrink-0 sm:mt-8 [@media(max-height:700px)]:mt-4"
         >
           <OnboardingPrestoCard
             mode={mode}
