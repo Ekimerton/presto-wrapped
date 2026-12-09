@@ -276,7 +276,8 @@ export function getScatteredTilesForSlide(
   return TILE_LAYOUTS[slideId];
 }
 
-export const CONTENT_ANCHOR_TOP_PX = 3 * 36;
+export const CONTENT_ANCHOR_TOP_PX = 4 * 36;
+export const COMPACT_CONTENT_ANCHOR_TOP_PX = 3 * 36 + 12;
 
 export interface WhiteTileVerticalLayout {
   totalRows: number;
@@ -310,6 +311,8 @@ export function computeWhiteTileVerticalLayout(
   const maxRow = Math.max(minRow, Math.floor((usableBottom - 324) / 36));
   const rawRow = Math.round((targetMidY - 136) / 36);
   const bandStartRow = Math.min(maxRow, Math.max(minRow, rawRow));
+  const contentAnchorTopPx =
+    usableBottom < 600 ? COMPACT_CONTENT_ANCHOR_TOP_PX : CONTENT_ANCHOR_TOP_PX;
 
   return {
     totalRows,
@@ -318,7 +321,7 @@ export function computeWhiteTileVerticalLayout(
     band2TopPx: (bandStartRow + 2) * 36,
     band3TopPx: (bandStartRow + 8) * 36,
     nowArrivingTopPx: bandStartRow * 36 - 52,
-    contentTopPaddingPx: Math.max(12, CONTENT_ANCHOR_TOP_PX - safeHeader),
+    contentTopPaddingPx: Math.max(12, contentAnchorTopPx - safeHeader),
     bottomRowShift: Math.min(0, totalRows - 23),
     isCompactViewport: safeHeight < 760,
   };

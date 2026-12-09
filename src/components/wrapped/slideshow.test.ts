@@ -323,6 +323,8 @@ describe('slideshow helpers', () => {
     expect(desktop.band2TopPx).toBe(360);
     expect(desktop.band3TopPx).toBe(576);
     expect(desktop.nowArrivingTopPx).toBe(236);
+    expect(desktop.contentTopPaddingPx).toBe(110);
+    expect(34 + desktop.contentTopPaddingPx).toBe(144);
     expect(desktop.bottomRowShift).toBe(0);
     expect(desktop.isCompactViewport).toBe(false);
 
@@ -338,13 +340,13 @@ describe('slideshow helpers', () => {
     expect(iosUrlBar.band2TopPx).toBe(288);
     expect(iosUrlBar.band3TopPx).toBe(504);
     expect(iosUrlBar.nowArrivingTopPx).toBe(164);
-    expect(iosUrlBar.contentTopPaddingPx).toBe(74);
-    expect(34 + iosUrlBar.contentTopPaddingPx).toBe(108);
+    expect(iosUrlBar.contentTopPaddingPx).toBe(110);
+    expect(34 + iosUrlBar.contentTopPaddingPx).toBe(144);
     expect(iosUrlBar.isCompactViewport).toBe(true);
 
     const iosNotch = computeWhiteTileVerticalLayout(664, 81, 0);
-    expect(iosNotch.contentTopPaddingPx).toBe(27);
-    expect(81 + iosNotch.contentTopPaddingPx).toBe(108);
+    expect(iosNotch.contentTopPaddingPx).toBe(63);
+    expect(81 + iosNotch.contentTopPaddingPx).toBe(144);
 
     const topMargin = iosUrlBar.nowArrivingTopPx - 34;
     const bottomMargin = 664 - (iosUrlBar.band3TopPx + 36);
@@ -376,6 +378,8 @@ describe('slideshow helpers', () => {
     expect(iosCompactSe.band2TopPx).toBe(216);
     expect(iosCompactSe.band3TopPx).toBe(432);
     expect(iosCompactSe.band3TopPx + 36).toBeLessThanOrEqual(559 - 34);
+    expect(iosCompactSe.contentTopPaddingPx).toBe(86);
+    expect(34 + iosCompactSe.contentTopPaddingPx).toBe(120);
   });
 
   it('schedules TTC door-close before Flair title cards finish', () => {
