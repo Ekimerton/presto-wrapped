@@ -15,6 +15,7 @@ import {
   getSlideTextRevealCueDelaysMs,
   loadSlideDurationSec,
   saveSlideDurationSec,
+  splitPersonaHeadline,
   TTC_DOOR_CLOSE_DURATION_MS,
 } from './slideshow.ts';
 import {
@@ -447,6 +448,22 @@ describe('slideshow helpers', () => {
         prefersReducedMotion: true,
       }),
     ).toEqual([0]);
+  });
+});
+
+describe('splitPersonaHeadline', () => {
+  it('omits top line for 1-word persona titles and splits multi-word titles', () => {
+    expect(splitPersonaHeadline('Crodie')).toEqual([null, 'CRODIE']);
+    expect(splitPersonaHeadline('Gerber')).toEqual([null, 'GERBER']);
+    expect(splitPersonaHeadline('Suburb Commuter')).toEqual([
+      'SUBURB',
+      'COMMUTER',
+    ]);
+    expect(splitPersonaHeadline('Early Bird Commuter')).toEqual([
+      'EARLY BIRD',
+      'COMMUTER',
+    ]);
+    expect(splitPersonaHeadline('')).toEqual(['TRANSIT', 'RIDER']);
   });
 });
 

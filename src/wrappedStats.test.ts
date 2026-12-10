@@ -1534,5 +1534,442 @@ describe('wrappedStats', () => {
     );
     expect(finchOnly.topBusRoutes).toEqual([]);
   });
+
+  it('detects Suburb Commuter (GO paired & MiWay+TTC), Reverse Commuter, Campus Commuter, and Cross-Town Commuter', () => {
+    const weekdays = [1, 2, 3, 4, 5]; // Mon-Fri Jun 1-5, 2026
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+
+    // 1a. Suburb Commuter (GO Rail Port Credit <-> Union)
+    const goSuburb = computeWrappedSummary(
+      weekdays.flatMap((day) => [
+        makeEvent({
+          id: `go-am-on-${day}`,
+          time: localIso(2026, 6, day, 7, 50),
+          agency: 'GO Transit',
+          location: 'PORT CREDIT GO',
+          tapOnLocation: 'PORT CREDIT GO',
+          tapPhase: 'tap-on',
+          route: 'Lakeshore West',
+          amountCents: 440,
+        }),
+        makeEvent({
+          id: `go-am-off-${day}`,
+          time: localIso(2026, 6, day, 8, 25),
+          agency: 'GO Transit',
+          type: 'Tap Off',
+          location: 'UNION STATION RAIL',
+          tapOffLocation: 'UNION STATION RAIL',
+          tapPhase: 'tap-off',
+          route: 'Lakeshore West',
+          amountCents: 185,
+        }),
+        makeEvent({
+          id: `go-pm-on-${day}`,
+          time: localIso(2026, 6, day, 17, 15),
+          agency: 'GO Transit',
+          location: 'UNION STATION RAIL',
+          tapOnLocation: 'UNION STATION RAIL',
+          tapPhase: 'tap-on',
+          route: 'Lakeshore West',
+          amountCents: 440,
+        }),
+        makeEvent({
+          id: `go-pm-off-${day}`,
+          time: localIso(2026, 6, day, 17, 50),
+          agency: 'GO Transit',
+          type: 'Tap Off',
+          location: 'PORT CREDIT GO',
+          tapOffLocation: 'PORT CREDIT GO',
+          tapPhase: 'tap-off',
+          route: 'Lakeshore West',
+          amountCents: 185,
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(goSuburb.persona.title).toBe('Suburb Commuter');
+    expect(goSuburb.persona.summary).toContain('Mississauga');
+    expect(goSuburb.persona.summary).toContain('downtown Toronto');
+
+    // 1b. Suburb Commuter (MiWay tap-on morning + TTC Union tap-on evening)
+    const miwaySuburb = computeWrappedSummary(
+      weekdays.flatMap((day) => [
+        makeEvent({
+          id: `miway-${day}`,
+          time: localIso(2026, 6, day, 8, 10),
+          agency: 'MiWay',
+          location: 'SQUARE ONE TERMINAL',
+          tapOnLocation: 'SQUARE ONE TERMINAL',
+          amountCents: 340,
+        }),
+        makeEvent({
+          id: `union-pm-${day}`,
+          time: localIso(2026, 6, day, 17, 25),
+          location: 'UNION STATION',
+          tapOnLocation: 'UNION STATION',
+          amountCents: 330,
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(miwaySuburb.persona.title).toBe('Suburb Commuter');
+    expect(miwaySuburb.persona.summary).toContain('Mississauga');
+
+    // 2. Reverse Commuter (Downtown AM -> North York PM)
+    const reverse = computeWrappedSummary(
+      weekdays.flatMap((day) => [
+        makeEvent({
+          id: `rev-am-${day}`,
+          time: localIso(2026, 6, day, 8, 15),
+          location: 'OSGOODE STATION',
+          tapOnLocation: 'OSGOODE STATION',
+        }),
+        makeEvent({
+          id: `rev-pm-${day}`,
+          time: localIso(2026, 6, day, 17, 30),
+          location: '85 SHEPPARD EAST - Sheppard Ave E at Don Mills Rd',
+          tapOnLocation: 'Sheppard Ave E at Don Mills Rd',
+          route: '85 SHEPPARD EAST',
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(reverse.persona.title).toBe('Reverse Commuter');
+    expect(reverse.persona.summary).toContain('North York');
+
+    // 3. Campus Commuter (York University weekday routine inside North York)
+    const campus = computeWrappedSummary(
+      [1, 2, 3, 4, 5, 8].flatMap((day) => [
+        makeEvent({
+          id: `camp-sub-${day}`,
+          time: localIso(2026, 6, day, 9, 10),
+          location: 'YORK UNIVERSITY STATION',
+          tapOnLocation: 'YORK UNIVERSITY STATION',
+        }),
+        makeEvent({
+          id: `camp-bus-${day}`,
+          time: localIso(2026, 6, day, 16, 45),
+          location: '35 JANE - Ian Macdonald Blvd at The Pond Rd',
+          tapOnLocation: 'Ian Macdonald Blvd at The Pond Rd',
+          route: '35 JANE',
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(campus.persona.title).toBe('Campus Commuter');
+    expect(campus.persona.summary).toContain('York University');
+
+    // 4. Cross-Town Commuter (Scarborough morning -> Downtown evening across mixed modes)
+    const crossTown = computeWrappedSummary(
+      weekdays.flatMap((day) => [
+        makeEvent({
+          id: `xt-bus-${day}`,
+          time: localIso(2026, 6, day, 8, 0),
+          location: '86 SCARBOROUGH - Meadowvale Rd at Sheppard Ave E',
+          tapOnLocation: 'Meadowvale Rd at Sheppard Ave E',
+          route: '86 SCARBOROUGH',
+        }),
+        makeEvent({
+          id: `xt-sub-${day}`,
+          category: 'transfer',
+          type: 'Free Transfer',
+          amountCents: 0,
+          time: localIso(2026, 6, day, 8, 25),
+          location: 'KENNEDY STATION',
+          tapOnLocation: 'KENNEDY STATION',
+        }),
+        makeEvent({
+          id: `xt-sc-${day}`,
+          time: localIso(2026, 6, day, 17, 40),
+          location: '504 KING - King St W at Spadina Ave',
+          tapOnLocation: 'King St W at Spadina Ave',
+          route: '504 KING',
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(crossTown.persona.title).toBe('Cross-Town Commuter');
+    expect(crossTown.persona.summary).toContain('Scarborough and downtown Toronto');
+  });
+
+  it('detects mode >80% personas (Subway Surfer, Streetcar Savant, Bus Buddy, Train Tripper)', () => {
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+    // Weekend dates in Jun/Jul 2026 so commute personas do not mask mode personas
+    const days = [6, 7, 13, 14, 20, 21, 27, 28, 4, 5];
+
+    const subwaySurfer = computeWrappedSummary(
+      [
+        ...days.slice(0, 9).map((d, i) =>
+          makeEvent({
+            id: `ss-${i}`,
+            time: localIso(2026, i < 8 ? 6 : 7, d, 13, 0),
+            location: i % 2 === 0 ? 'BLOOR-YONGE STATION' : 'EGLINTON STATION',
+          }),
+        ),
+        makeEvent({
+          id: 'ss-bus',
+          time: localIso(2026, 7, 5, 16, 0),
+          location: '29 DUFFERIN - Dufferin St at Queen St W',
+          route: '29 DUFFERIN',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(subwaySurfer.persona.title).toBe('Subway Surfer');
+    expect(subwaySurfer.persona.summary).toBe(
+      '90% of your transit rides were on the subway.',
+    );
+
+    const streetcarSavant = computeWrappedSummary(
+      [
+        ...days.slice(0, 9).map((d, i) =>
+          makeEvent({
+            id: `sc-${i}`,
+            time: localIso(2026, i < 8 ? 6 : 7, d, 14, 0),
+            location: '504 KING - King St W at Spadina Ave',
+            route: '504 KING',
+          }),
+        ),
+        makeEvent({
+          id: 'sc-bus',
+          time: localIso(2026, 7, 5, 16, 0),
+          location: '29 DUFFERIN - Dufferin St at Queen St W',
+          route: '29 DUFFERIN',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(streetcarSavant.persona.title).toBe('Streetcar Savant');
+
+    const busBuddy = computeWrappedSummary(
+      [
+        ...days.slice(0, 9).map((d, i) =>
+          makeEvent({
+            id: `bb-${i}`,
+            time: localIso(2026, i < 8 ? 6 : 7, d, 14, 0),
+            location: '29 DUFFERIN - Dufferin St at Queen St W',
+            route: '29 DUFFERIN',
+          }),
+        ),
+        makeEvent({
+          id: 'bb-sub',
+          time: localIso(2026, 7, 5, 16, 0),
+          location: 'ST GEORGE STATION',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(busBuddy.persona.title).toBe('Bus Buddy');
+
+    const trainTripper = computeWrappedSummary(
+      days.slice(0, 6).flatMap((d, i) => [
+        makeEvent({
+          id: `tt-on-${i}`,
+          time: localIso(2026, 6, d, 11, 0),
+          agency: 'GO Transit',
+          location: 'OAKVILLE GO',
+          tapOnLocation: 'OAKVILLE GO',
+          tapPhase: 'tap-on',
+          route: 'Lakeshore West',
+        }),
+        makeEvent({
+          id: `tt-off-${i}`,
+          time: localIso(2026, 6, d, 11, 20),
+          agency: 'GO Transit',
+          type: 'Tap Off',
+          location: 'PORT CREDIT GO',
+          tapOffLocation: 'PORT CREDIT GO',
+          tapPhase: 'tap-off',
+          route: 'Lakeshore West',
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(trainTripper.persona.title).toBe('Train Tripper');
+  });
+
+  it('detects Crodie, Gerber (excluding Ottawa riders), Transit Nomad, and Plain Jane', () => {
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+    const weekends = [6, 7, 13, 14, 20, 21, 27, 28];
+
+    // Crodie: mixed modes all inside Downtown Toronto (>80%)
+    const crodie = computeWrappedSummary(
+      [
+        makeEvent({ id: 'c1', time: localIso(2026, 6, 6, 11, 0), location: 'KING STATION' }),
+        makeEvent({ id: 'c2', time: localIso(2026, 6, 6, 15, 0), location: 'ST ANDREW STATION' }),
+        makeEvent({ id: 'c3', time: localIso(2026, 6, 7, 12, 0), location: 'UNION STATION' }),
+        makeEvent({ id: 'c4', time: localIso(2026, 6, 7, 18, 0), location: 'QUEEN STATION' }),
+        makeEvent({
+          id: 'c5',
+          time: localIso(2026, 6, 13, 12, 0),
+          location: '504 KING - King St W at Spadina Ave',
+          route: '504 KING',
+        }),
+        makeEvent({
+          id: 'c6',
+          time: localIso(2026, 6, 13, 16, 0),
+          location: '505 DUNDAS - Dundas St W at Bay St',
+          route: '505 DUNDAS',
+        }),
+        makeEvent({
+          id: 'c7',
+          time: localIso(2026, 6, 14, 12, 0),
+          location: '506 CARLTON - College St at Yonge St',
+          route: '506 CARLTON',
+        }),
+        makeEvent({
+          id: 'c8',
+          time: localIso(2026, 6, 14, 17, 0),
+          location: '19 BAY - Bay St at Front St W',
+          route: '19 BAY',
+        }),
+        makeEvent({
+          id: 'c9',
+          time: localIso(2026, 6, 20, 13, 0),
+          location: '65 PARLIAMENT - Parliament St at Queen St E',
+          route: '65 PARLIAMENT',
+        }),
+        makeEvent({
+          id: 'c10',
+          time: localIso(2026, 6, 20, 19, 0),
+          location: 'KIPLING STATION',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(crodie.persona.title).toBe('Crodie');
+    expect(crodie.persona.summary).toBe(
+      '90% of your rides stayed inside downtown Toronto.',
+    );
+
+    // Gerber: mixed modes all outside Downtown Toronto (>80%)
+    const gerber = computeWrappedSummary(
+      [
+        makeEvent({ id: 'g1', time: localIso(2026, 6, 6, 11, 0), location: 'KIPLING STATION' }),
+        makeEvent({ id: 'g2', time: localIso(2026, 6, 6, 15, 0), location: 'KENNEDY STATION' }),
+        makeEvent({ id: 'g3', time: localIso(2026, 6, 7, 12, 0), location: 'FINCH STATION' }),
+        makeEvent({ id: 'g4', time: localIso(2026, 6, 7, 18, 0), location: 'DON MILLS STATION' }),
+        makeEvent({
+          id: 'g5',
+          time: localIso(2026, 6, 13, 12, 0),
+          location: '86 SCARBOROUGH - Meadowvale Rd at Sheppard Ave E',
+          route: '86 SCARBOROUGH',
+        }),
+        makeEvent({
+          id: 'g6',
+          time: localIso(2026, 6, 13, 16, 0),
+          location: '85 SHEPPARD EAST - Sheppard Ave E at Don Mills Rd',
+          route: '85 SHEPPARD EAST',
+        }),
+        makeEvent({
+          id: 'g7',
+          time: localIso(2026, 6, 14, 12, 0),
+          location: '53 STEELES EAST - Steeles Ave E at Markham Rd',
+          route: '53 STEELES EAST',
+        }),
+        makeEvent({
+          id: 'g8',
+          time: localIso(2026, 6, 14, 17, 0),
+          location: '512 ST CLAIR - St Clair Ave W at Dufferin St',
+          route: '512 ST CLAIR',
+        }),
+        makeEvent({
+          id: 'g9',
+          time: localIso(2026, 6, 20, 13, 0),
+          agency: 'MiWay',
+          location: 'SQUARE ONE TERMINAL',
+        }),
+        makeEvent({
+          id: 'g10',
+          time: localIso(2026, 6, 20, 19, 0),
+          location: 'ST ANDREW STATION',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(gerber.persona.title).toBe('Gerber');
+    expect(gerber.persona.summary).toBe(
+      '90% of your rides stayed outside downtown Toronto.',
+    );
+
+    // Ottawa OC Transpo rider must NOT trigger Gerber
+    const ottawaRider = computeWrappedSummary(
+      weekends.slice(0, 6).flatMap((d, i) => [
+        makeEvent({
+          id: `ott-sub-${i}`,
+          time: localIso(2026, 6, d, 11, 0),
+          agency: 'OC Transpo',
+          location: 'O-TRAIN LINE 1 - RIDEAU',
+        }),
+        makeEvent({
+          id: `ott-bus-${i}`,
+          time: localIso(2026, 6, d, 15, 0),
+          agency: 'OC Transpo',
+          location: 'TUNNEYS PASTURE BAY 1',
+        }),
+      ]),
+      'year:2026',
+      refNow,
+    );
+    expect(ottawaRider.persona.title).not.toBe('Gerber');
+    expect(ottawaRider.persona.title).not.toBe('Crodie');
+
+    // Transit Nomad: >=10 distinct routes across balanced downtown & outer zones and mixed modes
+    const nomad = computeWrappedSummary(
+      [
+        makeEvent({ id: 'n1', time: localIso(2026, 6, 6, 10, 0), location: 'UNION STATION' }),
+        makeEvent({ id: 'n2', time: localIso(2026, 6, 6, 12, 0), location: 'KIPLING STATION' }),
+        makeEvent({ id: 'n3', time: localIso(2026, 6, 6, 14, 0), location: 'DON MILLS STATION' }),
+        makeEvent({ id: 'n4', time: localIso(2026, 6, 7, 10, 0), location: '501 QUEEN - Queen St E at Woodbine Ave', route: '501 QUEEN' }),
+        makeEvent({ id: 'n5', time: localIso(2026, 6, 7, 12, 0), location: '504 KING - King St W at Spadina Ave', route: '504 KING' }),
+        makeEvent({ id: 'n6', time: localIso(2026, 6, 7, 14, 0), location: '505 DUNDAS - Dundas St W at Bay St', route: '505 DUNDAS' }),
+        makeEvent({ id: 'n7', time: localIso(2026, 6, 13, 10, 0), location: '506 CARLTON - College St at Yonge St', route: '506 CARLTON' }),
+        makeEvent({ id: 'n8', time: localIso(2026, 6, 13, 12, 0), location: '510 SPADINA - Spadina Ave at Queen St W', route: '510 SPADINA' }),
+        makeEvent({ id: 'n9', time: localIso(2026, 6, 13, 14, 0), location: '29 DUFFERIN - Dufferin St at Finch Ave W', route: '29 DUFFERIN' }),
+        makeEvent({ id: 'n10', time: localIso(2026, 6, 14, 10, 0), location: '7 BATHURST - Bathurst St at Eglinton Ave W', route: '7 BATHURST' }),
+        makeEvent({ id: 'n11', time: localIso(2026, 6, 14, 12, 0), location: '25 DON MILLS - Don Mills Rd at Lawrence Ave E', route: '25 DON MILLS' }),
+        makeEvent({ id: 'n12', time: localIso(2026, 6, 14, 14, 0), location: '54 LAWRENCE EAST - Lawrence Ave E at Kennedy Rd', route: '54 LAWRENCE EAST' }),
+        makeEvent({ id: 'n13', time: localIso(2026, 6, 20, 10, 0), location: '85 SHEPPARD EAST - Sheppard Ave E at Warden Ave', route: '85 SHEPPARD EAST' }),
+        makeEvent({ id: 'n14', time: localIso(2026, 6, 20, 12, 0), location: '86 SCARBOROUGH - Meadowvale Rd at Sheppard Ave E', route: '86 SCARBOROUGH' }),
+        makeEvent({ id: 'n15', time: localIso(2026, 6, 21, 10, 0), location: '19 BAY - Bay St at Front St W', route: '19 BAY' }),
+        makeEvent({ id: 'n16', time: localIso(2026, 6, 21, 12, 0), location: '512 ST CLAIR - St Clair Ave W at Dufferin St', route: '512 ST CLAIR' }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(nomad.persona.title).toBe('Transit Nomad');
+    expect(nomad.persona.summary).toContain('different routes');
+
+    // Plain Jane: >=10 route rides, >=5 active days, only 2 routes across balanced zones & modes
+    const plainJane = computeWrappedSummary(
+      [
+        makeEvent({ id: 'pj1', time: localIso(2026, 6, 6, 11, 0), location: 'UNION STATION' }),
+        makeEvent({ id: 'pj2', time: localIso(2026, 6, 6, 16, 0), location: '29 DUFFERIN - Dufferin St at Finch Ave W', route: '29 DUFFERIN' }),
+        makeEvent({ id: 'pj3', time: localIso(2026, 6, 7, 11, 0), location: 'KING STATION' }),
+        makeEvent({ id: 'pj4', time: localIso(2026, 6, 7, 16, 0), location: '29 DUFFERIN - Dufferin St at Finch Ave W', route: '29 DUFFERIN' }),
+        makeEvent({ id: 'pj5', time: localIso(2026, 6, 13, 11, 0), location: 'ST ANDREW STATION' }),
+        makeEvent({ id: 'pj6', time: localIso(2026, 6, 13, 16, 0), location: '29 DUFFERIN - Dufferin St at Finch Ave W', route: '29 DUFFERIN' }),
+        makeEvent({ id: 'pj7', time: localIso(2026, 6, 14, 11, 0), location: 'COLLEGE STATION' }),
+        makeEvent({ id: 'pj8', time: localIso(2026, 6, 14, 16, 0), location: '29 DUFFERIN - Dufferin St at Finch Ave W', route: '29 DUFFERIN' }),
+        makeEvent({ id: 'pj9', time: localIso(2026, 6, 20, 11, 0), location: 'WELLESLEY STATION' }),
+        makeEvent({ id: 'pj10', time: localIso(2026, 6, 20, 16, 0), location: '29 DUFFERIN - Dufferin St at Finch Ave W', route: '29 DUFFERIN' }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(plainJane.persona.title).toBe('Plain Jane');
+    expect(plainJane.persona.summary).toContain('Pure routine.');
+  });
 });
 

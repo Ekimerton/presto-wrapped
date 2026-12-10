@@ -246,6 +246,60 @@ def extract_gtfs_station_key(raw_stop: str) -> str | None:
     return None
 
 
+DOWNTOWN_POLY: list[tuple[float, float]] = [
+    (43.625, -79.433),
+    (43.662, -79.433),
+    (43.675, -79.410),
+    (43.674, -79.365),
+    (43.652, -79.349),
+    (43.625, -79.355),
+]
+
+
+def point_in_polygon(
+    lat: float, lon: float, poly: list[tuple[float, float]]
+) -> bool:
+    inside = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        yi, xi = poly[i]
+        yj, xj = poly[j]
+        if ((yi > lat) != (yj > lat)) and (
+            lon < (xj - xi) * (lat - yi) / (yj - yi) + xi
+        ):
+            inside = not inside
+        j = i
+    return inside
+
+
+def classify_ttc_coords(lat: float, lon: float) -> str:
+    steeles_lat = 43.798 + (lon - (-79.420)) * 0.228
+    if lat > steeles_lat + 0.003:
+        return "y"
+    if lon < -79.608:
+        return "i"
+    if point_in_polygon(lat, lon, DOWNTOWN_POLY):
+        return "d"
+    if lon >= -79.281 - (lat - 43.670) * 0.418:
+        return "s"
+    if lon <= -79.485 - (lat - 43.645) * 0.56:
+        return "k"
+    lawrence_lat = 43.719 + (lon - (-79.402)) * 0.228
+    if lat >= lawrence_lat:
+        return "n"
+    if lon >= -79.365 - (lat - 43.673) * 0.25:
+        return "e"
+    if lon <= -79.433 - (lat - 43.662) * 0.30:
+        return "w"
+    return "m"
+
+
+def modal_zone(counter: collections.Counter[str]) -> str | None:
+    if not counter:
+        return None
+    return sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+
+
 def main() -> None:
     print(f"Downloading TTC GTFS from {GTFS_URL}...")
     raw_zip = urllib.request.urlopen(GTFS_URL, timeout=60).read()
@@ -270,7 +324,13 @@ def main() -> None:
         for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
             trip_route[row["trip_id"]] = row["route_id"]
 
-    stop_meta: dict[str, tuple[str, str, str | None, str | None]] = {}
+    stop_meta: dict[str, tuple[str, str, str | None, str | None, str | None]] = {}
+    stop_zone_counts: dict[str, collections.Counter[str]] = collections.defaultdict(
+        collections.Counter
+    )
+    street_zone_counts: dict[str, collections.Counter[str]] = collections.defaultdict(
+        collections.Counter
+    )
     with zf.open("stops.txt") as f:
         for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
             sid = row["stop_id"]
@@ -280,7 +340,19 @@ def main() -> None:
                 continue
             primary = extract_primary_street(norm_stop)
             station_key = extract_gtfs_station_key(raw_stop)
-            stop_meta[sid] = (raw_stop, norm_stop, primary, station_key)
+            zone: str | None = None
+            try:
+                lat = float(row.get("stop_lat") or "")
+                lon = float(row.get("stop_lon") or "")
+                if lat != 0.0 and lon != 0.0:
+                    zone = classify_ttc_coords(lat, lon)
+            except ValueError:
+                zone = None
+            stop_meta[sid] = (raw_stop, norm_stop, primary, station_key, zone)
+            if zone and not is_station_bay_only(raw_stop, norm_stop):
+                stop_zone_counts[norm_stop][zone] += 1
+                if primary:
+                    street_zone_counts[primary][zone] += 1
 
     bus_stop_raw_names: dict[str, str] = {}
     bus_stop_counts: dict[str, collections.Counter[str]] = collections.defaultdict(
@@ -293,6 +365,9 @@ def main() -> None:
         collections.Counter
     )
     streetcar_stop_counts: dict[str, collections.Counter[str]] = collections.defaultdict(
+        collections.Counter
+    )
+    route_zone_counts: dict[str, collections.Counter[str]] = collections.defaultdict(
         collections.Counter
     )
     day_bus_norm_stops: set[str] = set()
@@ -312,7 +387,7 @@ def main() -> None:
             meta = stop_meta.get(row[stop_idx])
             if not meta:
                 continue
-            raw_stop, norm_stop, primary, station_key = meta
+            raw_stop, norm_stop, primary, station_key, zone = meta
 
             if rtype == "1" or short in ("1", "2", "4", "5", "6"):
                 subway_norm_stops.add(norm_stop)
@@ -324,6 +399,10 @@ def main() -> None:
                 canon_sc = canonical_streetcar_code(short)
                 streetcar_stop_counts[norm_stop][canon_sc] += 1
                 all_streetcar_norm_stops.add(norm_stop)
+                if zone:
+                    route_zone_counts[canon_sc][zone] += 1
+                    if short != canon_sc:
+                        route_zone_counts[short][zone] += 1
             else:
                 canon_bus = canonical_bus_code(short)
                 bus_stop_counts[norm_stop][canon_bus] += 1
@@ -334,6 +413,10 @@ def main() -> None:
                     day_bus_norm_stops.add(norm_stop)
                 if station_key:
                     bus_station_counts[station_key][canon_bus] += 1
+                if zone:
+                    route_zone_counts[canon_bus][zone] += 1
+                    if short != canon_bus:
+                        route_zone_counts[short][zone] += 1
 
     # 1. Street-level primary bus route map
     bus_street_routes: dict[str, list[str]] = {}
@@ -406,6 +489,32 @@ def main() -> None:
         > sum(bus_stop_counts[s].values())
     )
 
+    # 5. Geographic zone maps (routes, streets, and per-stop overrides when differing from street modal zone)
+    route_zones: dict[str, str] = {}
+    for code in sorted(
+        route_zone_counts.keys(),
+        key=lambda x: (int(re.sub(r"\D", "", x) or "0"), x),
+    ):
+        mz = modal_zone(route_zone_counts[code])
+        if mz:
+            route_zones[code] = mz
+
+    street_zones: dict[str, str] = {}
+    for street in sorted(street_zone_counts.keys()):
+        mz = modal_zone(street_zone_counts[street])
+        if mz:
+            street_zones[street] = mz
+
+    stop_zone_overrides: dict[str, str] = {}
+    for norm_stop in sorted(stop_zone_counts.keys()):
+        mz = modal_zone(stop_zone_counts[norm_stop])
+        if not mz:
+            continue
+        primary = extract_primary_street(norm_stop)
+        if primary and street_zones.get(primary) == mz:
+            continue
+        stop_zone_overrides[norm_stop] = mz
+
     sorted_route_names = {
         k: route_names[k]
         for k in sorted(
@@ -445,6 +554,15 @@ def main() -> None:
         "export const TTC_STREETCAR_ONLY_STOPS: readonly string[] =",
         f"  {compact_json(streetcar_only_stops)};",
         "",
+        "export const TTC_ROUTE_ZONES: Readonly<Record<string, string>> =",
+        f"  {compact_json(route_zones)};",
+        "",
+        "export const TTC_STREET_ZONES: Readonly<Record<string, string>> =",
+        f"  {compact_json(street_zones)};",
+        "",
+        "export const TTC_STOP_ZONE_OVERRIDES: Readonly<Record<string, string>> =",
+        f"  {compact_json(stop_zone_overrides)};",
+        "",
     ]
 
     content = "\n".join(ts_lines)
@@ -459,23 +577,29 @@ def main() -> None:
         f"busStopOverrides={len(bus_stop_routes)}, "
         f"busStations={len(sorted_bus_station_routes)}, "
         f"streetcarStops={len(streetcar_stop_routes)}, "
-        f"streetcarOnlyStops={len(streetcar_only_stops)}"
+        f"streetcarOnlyStops={len(streetcar_only_stops)}, "
+        f"routeZones={len(route_zones)}, "
+        f"streetZones={len(street_zones)}, "
+        f"stopZoneOverrides={len(stop_zone_overrides)}"
     )
 
     # Verification prints
     for test_stop in [
         "DUFFERIN ST AT QUEEN ST W",
+        "DUFFERIN ST AT FINCH AVE W",
+        "KING ST W AT SPADINA AVE",
         "EASTDALE AVE AT GOODWOOD PARK CRES",
-        "OSSINGTON AVE AT BLOOR ST W",
-        "BLOOR ST W AT OSSINGTON AVE",
-        "DON MILLS RD AT LAWRENCE AVE E",
-        "ST CLAIR AVE W AT BATHURST ST",
+        "STEELES AVE E AT YONGE ST",
+        "MEADOWVALE RD AT SHEPPARD AVE E",
+        "QUEEN ST E AT WOODBINE AVE",
+        "BLOOR ST W AT KIPLING AVE",
     ]:
         n = normalize_ttc_stop_text(test_stop)
         p = extract_primary_street(n)
         bus_match = bus_stop_routes.get(n) or (bus_street_routes.get(p) if p else None)
         sc_match = streetcar_stop_routes.get(n)
-        print(f"  Sample {test_stop}: bus={bus_match}, sc={sc_match}")
+        zone_match = stop_zone_overrides.get(n) or (street_zones.get(p) if p else None)
+        print(f"  Sample {test_stop}: bus={bus_match}, sc={sc_match}, zone={zone_match}")
 
     for st in ["DUFFERIN", "BATHURST", "FINCH", "OSSINGTON"]:
         print(f"  Station {st}: {sorted_bus_station_routes.get(st)}")

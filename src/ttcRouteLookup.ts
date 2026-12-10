@@ -139,18 +139,23 @@ export function normalizeTtcStopText(raw: string): string {
   return s;
 }
 
-function extractPrimaryStreet(normalized: string): string | null {
+export function extractPrimaryStreet(normalized: string): string | null {
   const match = CONNECTOR_SPLIT_RE.exec(normalized);
   if (!match) return null;
   const head = normalized.slice(0, match.index).trim();
   return head || null;
 }
 
-function normalizeStationKey(rawStation: string): string {
+export function normalizeStationKey(rawStation: string): string {
   let s = rawStation.trim().toUpperCase();
   s = s.replace(/\bQUEEN['’]S\b/g, 'QUEENS');
   s = s.replace(/['’`.]/g, '');
   s = s.replace(/\bSAINT\b/g, 'ST');
+  s = s.replace(/\b(?:STATION|STN)\s*[-–—]\s*.*$/, ' ');
+  s = s.replace(
+    /\s+[-–—]\s+.*\b(?:ENTRANCE|EXIT|CONCOURSE|PLATFORM|MEZZANINE|LOBBY|GATE|LEVEL|SIDE|TERMINAL|BAY)\b.*$/,
+    ' ',
+  );
   s = s.replace(/\bBUS\s+BAY\b/g, ' ');
   s = s.replace(/\bBAY\s+\d+[A-Z]?\b/g, ' ');
   s = s.replace(

@@ -1,4 +1,14 @@
 import {
+  classifyEventZones,
+  classifyStopZone,
+  is905SuburbZone,
+  isDowntownZone,
+  isGtaZone,
+  isOuterTorontoZone,
+  ZONE_DISPLAY_NAMES,
+  type GtaZoneId,
+} from './geoClassification.ts';
+import {
   formatCalendarDayKey,
   formatCalendarMonthKey,
   formatEasternTime,
@@ -1032,11 +1042,41 @@ export function getDefaultWrappedPeriod(
   return 'all';
 }
 
+function pickTopDayZone(counts: Map<GtaZoneId, number>): {
+  zone: GtaZoneId;
+  days: number;
+} | null {
+  let best: { zone: GtaZoneId; days: number } | null = null;
+  for (const [zone, days] of counts.entries()) {
+    if (!best || days > best.days) {
+      best = { zone, days };
+    }
+  }
+  return best;
+}
+
 function buildPersona(params: {
   totalTrips: number;
   totalTaps: number;
+  activeDays: number;
   topAgencies: RankedStatItem[];
-  trips: GroupedTrip[];
+  modeTotals: Record<TransitModeId, { taps: number; spentCents: number }>;
+  totalRouteRides: number;
+  distinctRoutes: number;
+  top2RouteShare: number;
+  ottawaTrips: number;
+  locatedGtaTrips: number;
+  withinDowntownTrips: number;
+  outsideDowntownTrips: number;
+  locatedWeekdays: number;
+  suburbCommuteDays: number;
+  suburbZoneCounts: Map<GtaZoneId, number>;
+  reverseCommuteDays: number;
+  reverseDestCounts: Map<GtaZoneId, number>;
+  crossTownCommuteDays: number;
+  crossTownCorridorCounts: Map<string, number>;
+  totalWeekdayTaps: number;
+  campusHubStats: Map<string, { days: number; weekdayTaps: number }>;
   freeTransferCount: number;
   nightTaps: number;
   weekendTrips: number;
@@ -1045,8 +1085,25 @@ function buildPersona(params: {
   const {
     totalTrips,
     totalTaps,
+    activeDays,
     topAgencies,
-    trips,
+    modeTotals,
+    totalRouteRides,
+    distinctRoutes,
+    top2RouteShare,
+    ottawaTrips,
+    locatedGtaTrips,
+    withinDowntownTrips,
+    outsideDowntownTrips,
+    locatedWeekdays,
+    suburbCommuteDays,
+    suburbZoneCounts,
+    reverseCommuteDays,
+    reverseDestCounts,
+    crossTownCommuteDays,
+    crossTownCorridorCounts,
+    totalWeekdayTaps,
+    campusHubStats,
     freeTransferCount,
     nightTaps,
     weekendTrips,
@@ -1060,6 +1117,160 @@ function buildPersona(params: {
     };
   }
 
+  const isGtaRider = ottawaTrips <= locatedGtaTrips;
+
+  if (
+    isGtaRider &&
+    suburbCommuteDays >= 4 &&
+    ((locatedWeekdays > 0 && suburbCommuteDays / locatedWeekdays >= 0.35) ||
+      suburbCommuteDays >= 10)
+  ) {
+    const topSuburb = pickTopDayZone(suburbZoneCounts)?.zone ?? 'mississauga';
+    return {
+      title: 'Suburb Commuter',
+      summary: `Regular weekday trips between ${ZONE_DISPLAY_NAMES[topSuburb]} and downtown Toronto.`,
+    };
+  }
+
+  if (
+    isGtaRider &&
+    reverseCommuteDays >= 4 &&
+    ((locatedWeekdays > 0 && reverseCommuteDays / locatedWeekdays >= 0.35) ||
+      reverseCommuteDays >= 10)
+  ) {
+    const topDest = pickTopDayZone(reverseDestCounts)?.zone ?? 'north-york';
+    return {
+      title: 'Reverse Commuter',
+      summary: `Mornings starting in downtown Toronto and evenings heading back from ${ZONE_DISPLAY_NAMES[topDest]}.`,
+    };
+  }
+
+  let topCampus: { name: string; days: number; weekdayTaps: number } | null = null;
+  for (const [name, stat] of campusHubStats.entries()) {
+    if (
+      !topCampus ||
+      stat.days > topCampus.days ||
+      (stat.days === topCampus.days && stat.weekdayTaps > topCampus.weekdayTaps)
+    ) {
+      topCampus = { name, days: stat.days, weekdayTaps: stat.weekdayTaps };
+    }
+  }
+  if (
+    topCampus &&
+    topCampus.days >= 5 &&
+    totalWeekdayTaps > 0 &&
+    topCampus.weekdayTaps / totalWeekdayTaps >= 0.35
+  ) {
+    const pct = Math.round((topCampus.weekdayTaps / totalWeekdayTaps) * 100);
+    return {
+      title: 'Campus Commuter',
+      summary: `${pct}% of your weekday rides centered around ${topCampus.name}.`,
+    };
+  }
+
+  const classifiedModeTaps =
+    modeTotals.subway.taps +
+    modeTotals.bus.taps +
+    modeTotals.streetcar.taps +
+    modeTotals['go-train'].taps +
+    modeTotals['up-express'].taps;
+
+  if (classifiedModeTaps >= 5) {
+    const subwayShare = modeTotals.subway.taps / classifiedModeTaps;
+    if (subwayShare > 0.8) {
+      return {
+        title: 'Subway Surfer',
+        summary: `${Math.round(subwayShare * 100)}% of your transit rides were on the subway.`,
+      };
+    }
+
+    const streetcarShare = modeTotals.streetcar.taps / classifiedModeTaps;
+    if (streetcarShare > 0.8) {
+      return {
+        title: 'Streetcar Savant',
+        summary: `${Math.round(streetcarShare * 100)}% of your transit rides were on streetcars.`,
+      };
+    }
+
+    const busShare = modeTotals.bus.taps / classifiedModeTaps;
+    if (busShare > 0.8) {
+      return {
+        title: 'Bus Buddy',
+        summary: `${Math.round(busShare * 100)}% of your transit rides were on buses.`,
+      };
+    }
+
+    const railShare =
+      (modeTotals['go-train'].taps + modeTotals['up-express'].taps) /
+      classifiedModeTaps;
+    if (railShare > 0.8) {
+      return {
+        title: 'Train Tripper',
+        summary: `${Math.round(railShare * 100)}% of your transit rides were on GO and UP Express.`,
+      };
+    }
+  }
+
+  if (
+    isGtaRider &&
+    crossTownCommuteDays >= 4 &&
+    ((locatedWeekdays > 0 && crossTownCommuteDays / locatedWeekdays >= 0.35) ||
+      crossTownCommuteDays >= 10)
+  ) {
+    let bestCorridor = 'outer neighbourhoods and downtown Toronto';
+    let bestCorridorDays = -1;
+    for (const [label, days] of crossTownCorridorCounts.entries()) {
+      if (days > bestCorridorDays) {
+        bestCorridorDays = days;
+        bestCorridor = label;
+      }
+    }
+    return {
+      title: 'Cross-Town Commuter',
+      summary: `Regular weekday trips between ${bestCorridor}.`,
+    };
+  }
+
+  if (
+    isGtaRider &&
+    locatedGtaTrips >= 5 &&
+    totalTrips > 0 &&
+    locatedGtaTrips / totalTrips >= 0.5
+  ) {
+    const downtownShare = withinDowntownTrips / locatedGtaTrips;
+    if (downtownShare > 0.8) {
+      return {
+        title: 'Crodie',
+        summary: `${Math.round(downtownShare * 100)}% of your rides stayed inside downtown Toronto.`,
+      };
+    }
+    const outsideShare = outsideDowntownTrips / locatedGtaTrips;
+    if (outsideShare > 0.8) {
+      return {
+        title: 'Gerber',
+        summary: `${Math.round(outsideShare * 100)}% of your rides stayed outside downtown Toronto.`,
+      };
+    }
+  }
+
+  if (totalRouteRides >= 15 && distinctRoutes >= 10 && top2RouteShare < 0.5) {
+    return {
+      title: 'Transit Nomad',
+      summary: `You got around on ${distinctRoutes} different routes across the network.`,
+    };
+  }
+
+  if (
+    totalRouteRides >= 10 &&
+    activeDays >= 5 &&
+    (distinctRoutes <= 3 || top2RouteShare >= 0.8)
+  ) {
+    return {
+      title: 'Plain Jane',
+      summary: `Your top ${Math.min(2, distinctRoutes)} ${distinctRoutes === 1 ? 'route' : 'routes'} made up ${Math.round(top2RouteShare * 100)}% of your rides. Pure routine.`,
+    };
+  }
+
   if (topAgencies.length >= 3) {
     return {
       title: 'Regional Connector',
@@ -1067,16 +1278,6 @@ function buildPersona(params: {
         .slice(0, 3)
         .map((a) => a.label)
         .join(', ')}).`,
-    };
-  }
-
-  const railTrips = trips.filter(
-    (t) => t.agency === 'GO Transit' || t.agency === 'UP Express',
-  ).length;
-  if (totalTrips > 0 && railTrips / totalTrips >= 0.35) {
-    return {
-      title: 'Rail Regular',
-      summary: `${Math.round((railTrips / totalTrips) * 100)}% of your trips were on regional rail (GO Transit or UP Express).`,
     };
   }
 
@@ -1242,6 +1443,30 @@ export function computeWrappedSummary(
   const stopSet = new Set<string>();
   const hcOverall = new Map<string, number>();
   const hcByDay = new Map<string, Map<string, number>>();
+  const allRouteCounts = new Map<string, number>();
+  const campusHubSets = new Map<
+    string,
+    { days: Set<string>; weekdayTaps: number }
+  >();
+  const weekdayGeo = new Map<
+    string,
+    {
+      amFirstZone: GtaZoneId | null;
+      pmFirstZone: GtaZoneId | null;
+      pairedTrips: Array<{ onZone: GtaZoneId; offZone: GtaZoneId; hour: number }>;
+    }
+  >();
+  let totalWeekdayTaps = 0;
+
+  const ensureWeekdayRec = (dayKey: string) => {
+    let rec = weekdayGeo.get(dayKey);
+    if (!rec) {
+      rec = { amFirstZone: null, pmFirstZone: null, pairedTrips: [] };
+      weekdayGeo.set(dayKey, rec);
+    }
+    return rec;
+  };
+
   const pendingAmbiguousRoutes: Array<{
     mode: 'bus' | 'streetcar';
     agency: string;
@@ -1275,6 +1500,9 @@ export function computeWrappedSummary(
     routeName: string,
     spentCents: number,
   ) => {
+    const unifiedKey = `${mode}\u0000${agency}\u0000${routeName.toLowerCase()}`;
+    allRouteCounts.set(unifiedKey, (allRouteCounts.get(unifiedKey) ?? 0) + 1);
+
     if (mode === 'bus') {
       busRouteItems.push({
         key: `${routeName.toLowerCase()}\u0000${agency}`,
@@ -1299,10 +1527,12 @@ export function computeWrappedSummary(
     modeTotals[mode].spentCents += spent;
 
     const ts = Date.parse(ev.time);
-    const dayKey = Number.isFinite(ts) ? toLocalDayKey(new Date(ts)) : '';
+    const eastern = Number.isFinite(ts) ? getEasternDateParts(new Date(ts)) : null;
+    const dayKey = eastern?.dayKey ?? '';
     const stopLabel = extractStopLabel(ev);
     const routeLabel = extractRouteLabel(ev);
     const info = getTapDisplayInfo(ev);
+    let tapResolvedRoute: string | null = routeLabel;
 
     if (info.onStop) stopSet.add(info.onStop.toLowerCase());
     if (info.offStop) stopSet.add(info.offStop.toLowerCase());
@@ -1332,6 +1562,8 @@ export function computeWrappedSummary(
           prev.weight += w;
           prev.spentCents += spentShare;
           subwayLineWeights.set(line, prev);
+          const subKey = `subway\u0000${line}`;
+          allRouteCounts.set(subKey, (allRouteCounts.get(subKey) ?? 0) + w);
         }
       }
     } else if (mode === 'bus' || mode === 'streetcar') {
@@ -1341,6 +1573,7 @@ export function computeWrappedSummary(
       } else if (isTtcAgency(ev.agency) && stopLabel) {
         const candidates = getTtcRouteCandidates(stopLabel, mode);
         if (candidates.routes.length === 1) {
+          tapResolvedRoute = candidates.routes[0];
           pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
           recordHighConfidenceRoute(
             mode,
@@ -1375,6 +1608,44 @@ export function computeWrappedSummary(
             sublabel: ev.agency,
             spentCents: spent,
           });
+        }
+      }
+    } else if (mode === 'go-train' || mode === 'up-express') {
+      const railLabel = routeLabel || (mode === 'up-express' ? 'UP Express' : null);
+      if (railLabel) {
+        const railKey = `rail\u0000${ev.agency}\u0000${railLabel.toLowerCase()}`;
+        allRouteCounts.set(railKey, (allRouteCounts.get(railKey) ?? 0) + 1);
+      }
+    }
+
+    if (eastern && eastern.dayIndex >= 1 && eastern.dayIndex <= 5) {
+      totalWeekdayTaps += 1;
+      const evZones = classifyEventZones(ev, tapResolvedRoute);
+      if (evZones.campusHub) {
+        let hubEntry = campusHubSets.get(evZones.campusHub);
+        if (!hubEntry) {
+          hubEntry = { days: new Set<string>(), weekdayTaps: 0 };
+          campusHubSets.set(evZones.campusHub, hubEntry);
+        }
+        hubEntry.days.add(dayKey);
+        hubEntry.weekdayTaps += 1;
+      }
+      if (evZones.primaryZone && isGtaZone(evZones.primaryZone)) {
+        const wdRec = ensureWeekdayRec(dayKey);
+        if (
+          ev.tapPhase !== 'tap-off' &&
+          eastern.hour >= 5 &&
+          eastern.hour < 12 &&
+          !wdRec.amFirstZone
+        ) {
+          wdRec.amFirstZone = evZones.primaryZone;
+        } else if (
+          ev.tapPhase !== 'tap-off' &&
+          eastern.hour >= 14 &&
+          eastern.hour < 22 &&
+          !wdRec.pmFirstZone
+        ) {
+          wdRec.pmFirstZone = evZones.primaryZone;
         }
       }
     }
@@ -1418,6 +1689,23 @@ export function computeWrappedSummary(
       );
     }
   }
+
+  let totalRouteRides = 0;
+  let distinctRoutes = 0;
+  const routeCountValues: number[] = [];
+  for (const cnt of allRouteCounts.values()) {
+    totalRouteRides += cnt;
+    if (cnt >= 0.999) {
+      distinctRoutes += 1;
+    }
+    routeCountValues.push(cnt);
+  }
+  routeCountValues.sort((a, b) => b - a);
+  const top2RouteShare =
+    totalRouteRides > 0
+      ? ((routeCountValues[0] ?? 0) + (routeCountValues[1] ?? 0)) /
+        totalRouteRides
+      : 0;
 
   const uniqueStopsCount = stopSet.size;
 
@@ -1894,11 +2182,192 @@ export function computeWrappedSummary(
     }
   }
 
+  let ottawaTrips = 0;
+  let locatedGtaTrips = 0;
+  let withinDowntownTrips = 0;
+  let outsideDowntownTrips = 0;
+
+  for (const t of trips) {
+    let onZone: GtaZoneId | null = null;
+    let offZone: GtaZoneId | null = null;
+
+    if (t.onStop || t.offStop) {
+      onZone = t.onStop
+        ? classifyStopZone({
+            agency: t.agency,
+            stopText: t.onStop,
+            routeLabel: t.route,
+          })
+        : null;
+      offZone = t.offStop
+        ? classifyStopZone({
+            agency: t.agency,
+            stopText: t.offStop,
+            routeLabel: t.route,
+          })
+        : null;
+    } else if (t.label.includes('→')) {
+      const [rawOn, rawOff] = t.label.split('→').map((s) => s.trim());
+      onZone = rawOn
+        ? classifyStopZone({
+            agency: t.agency,
+            stopText: rawOn,
+            routeLabel: t.route,
+          })
+        : null;
+      offZone = rawOff
+        ? classifyStopZone({
+            agency: t.agency,
+            stopText: rawOff,
+            routeLabel: t.route,
+          })
+        : null;
+    } else {
+      onZone = classifyStopZone({
+        agency: t.agency,
+        stopText: t.isSpecificLabel ? t.label : null,
+        routeLabel: t.route,
+      });
+    }
+
+    const ends = [onZone, offZone].filter((z): z is GtaZoneId => z !== null);
+    if (ends.length > 0) {
+      if (ends.every((z) => z === 'ottawa')) {
+        ottawaTrips += 1;
+      } else if (ends.every(isGtaZone)) {
+        locatedGtaTrips += 1;
+        if (ends.every(isDowntownZone)) {
+          withinDowntownTrips += 1;
+        } else if (ends.every((z) => !isDowntownZone(z))) {
+          outsideDowntownTrips += 1;
+        }
+      }
+    }
+
+    const startParts = getEasternDateParts(t.startDate);
+    if (
+      startParts.dayIndex >= 1 &&
+      startParts.dayIndex <= 5 &&
+      onZone &&
+      offZone &&
+      onZone !== offZone &&
+      isGtaZone(onZone) &&
+      isGtaZone(offZone)
+    ) {
+      const wdRec = ensureWeekdayRec(t.dayKey);
+      wdRec.pairedTrips.push({ onZone, offZone, hour: startParts.hour });
+    }
+  }
+
+  const isEastCorridor = (z: GtaZoneId) =>
+    z === 'east-end' || z === 'scarborough';
+  const isWestCorridor = (z: GtaZoneId) =>
+    z === 'west-end' || z === 'etobicoke';
+
+  const locatedWeekdays = weekdayGeo.size;
+  let suburbCommuteDays = 0;
+  const suburbZoneCounts = new Map<GtaZoneId, number>();
+  let reverseCommuteDays = 0;
+  const reverseDestCounts = new Map<GtaZoneId, number>();
+  let crossTownCommuteDays = 0;
+  const crossTownCorridorCounts = new Map<string, number>();
+
+  for (const rec of weekdayGeo.values()) {
+    const dayFlows: Array<[GtaZoneId, GtaZoneId]> = [];
+    if (rec.amFirstZone && rec.pmFirstZone) {
+      dayFlows.push([rec.amFirstZone, rec.pmFirstZone]);
+    }
+    for (const p of rec.pairedTrips) {
+      // Morning trip: [home=on, work=off]; afternoon/evening return: [home=off, work=on]
+      if (p.hour < 13) {
+        dayFlows.push([p.onZone, p.offZone]);
+      } else {
+        dayFlows.push([p.offZone, p.onZone]);
+      }
+    }
+
+    let matchedSuburb: GtaZoneId | null = null;
+    let matchedReverse: GtaZoneId | null = null;
+    let matchedCorridor: string | null = null;
+
+    for (const [home, work] of dayFlows) {
+      if (!matchedSuburb && is905SuburbZone(home) && work === 'downtown') {
+        matchedSuburb = home;
+      }
+      if (
+        !matchedReverse &&
+        home === 'downtown' &&
+        (is905SuburbZone(work) || isOuterTorontoZone(work))
+      ) {
+        matchedReverse = work;
+      }
+      if (!matchedCorridor) {
+        if (isOuterTorontoZone(home) && work === 'downtown') {
+          matchedCorridor = `${ZONE_DISPLAY_NAMES[home]} and downtown Toronto`;
+        } else if (isWestCorridor(home) && isEastCorridor(work)) {
+          matchedCorridor = `${ZONE_DISPLAY_NAMES[home]} and ${ZONE_DISPLAY_NAMES[work]}`;
+        } else if (isEastCorridor(home) && isWestCorridor(work)) {
+          matchedCorridor = `${ZONE_DISPLAY_NAMES[work]} and ${ZONE_DISPLAY_NAMES[home]}`;
+        }
+      }
+    }
+
+    if (matchedSuburb) {
+      suburbCommuteDays += 1;
+      suburbZoneCounts.set(
+        matchedSuburb,
+        (suburbZoneCounts.get(matchedSuburb) ?? 0) + 1,
+      );
+    }
+    if (matchedReverse) {
+      reverseCommuteDays += 1;
+      reverseDestCounts.set(
+        matchedReverse,
+        (reverseDestCounts.get(matchedReverse) ?? 0) + 1,
+      );
+    }
+    if (matchedCorridor) {
+      crossTownCommuteDays += 1;
+      crossTownCorridorCounts.set(
+        matchedCorridor,
+        (crossTownCorridorCounts.get(matchedCorridor) ?? 0) + 1,
+      );
+    }
+  }
+
+  const campusHubStats = new Map<
+    string,
+    { days: number; weekdayTaps: number }
+  >();
+  for (const [hub, stat] of campusHubSets.entries()) {
+    campusHubStats.set(hub, {
+      days: stat.days.size,
+      weekdayTaps: stat.weekdayTaps,
+    });
+  }
+
   const persona = buildPersona({
     totalTrips,
     totalTaps,
+    activeDays,
     topAgencies,
-    trips,
+    modeTotals,
+    totalRouteRides,
+    distinctRoutes,
+    top2RouteShare,
+    ottawaTrips,
+    locatedGtaTrips,
+    withinDowntownTrips,
+    outsideDowntownTrips,
+    locatedWeekdays,
+    suburbCommuteDays,
+    suburbZoneCounts,
+    reverseCommuteDays,
+    reverseDestCounts,
+    crossTownCommuteDays,
+    crossTownCorridorCounts,
+    totalWeekdayTaps,
+    campusHubStats,
     freeTransferCount,
     nightTaps: lateTaps,
     weekendTrips,

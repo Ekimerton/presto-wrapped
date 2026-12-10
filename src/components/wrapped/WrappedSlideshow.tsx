@@ -52,6 +52,7 @@ import {
   getSlideAnimationTimings,
   getSlideDurationMs,
   getSlideTextRevealCueDelaysMs,
+  splitPersonaHeadline,
   type SlideAnimationTimings,
   type WrappedSlideMeta,
 } from './slideshow.ts';
@@ -588,18 +589,6 @@ function SlideTextRevealAudio({ delaysKey }: { delaysKey: string }) {
   }, [delaysKey]);
 
   return null;
-}
-
-function splitPersonaHeadline(title: string): [string, string] {
-  const words = title.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return ['TRANSIT', 'RIDER'];
-  if (words.length === 1) return [words[0].toUpperCase(), 'RIDER'];
-  if (words.length === 2) {
-    return [words[0].toUpperCase(), words[1].toUpperCase()];
-  }
-  const last = words[words.length - 1].toUpperCase();
-  const rest = words.slice(0, -1).join(' ').toUpperCase();
-  return [rest, last];
 }
 
 function buildRankedListSlide({
@@ -2378,15 +2367,23 @@ export function WrappedSlideshow({
       case 'persona': {
         const [line1, line2] = splitPersonaHeadline(summary.persona.title);
         const longestWordLen = Math.max(
-          ...`${line1} ${line2}`.split(/\s+/).map((w) => w.length),
+          ...[line1, line2]
+            .filter((s): s is string => Boolean(s))
+            .join(' ')
+            .split(/\s+/)
+            .map((w) => w.length),
         );
-        const headingSizeClass = compact
-          ? longestWordLen >= 10
-            ? 'text-[38px]'
-            : 'text-[44px]'
-          : longestWordLen >= 10
-            ? 'text-[42px] sm:text-[46px]'
-            : 'text-[52px] sm:text-[56px]';
+        const headingSizeClass = !line1
+          ? compact
+            ? 'text-[50px]'
+            : 'text-[60px] sm:text-[66px]'
+          : compact
+            ? longestWordLen >= 10
+              ? 'text-[38px]'
+              : 'text-[44px]'
+            : longestWordLen >= 10
+              ? 'text-[42px] sm:text-[46px]'
+              : 'text-[52px] sm:text-[56px]';
         const personaDots = [true, true, true, false, true, false];
 
         return (
@@ -2450,23 +2447,25 @@ export function WrappedSlideshow({
                   headingSizeClass,
                 )}
               >
-                <motion.span
-                  className="block"
-                  initial={isReduced ? false : { opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    duration: isReduced
-                      ? 0
-                      : slideTimings.beat2AnimDurationSec * 0.32,
-                    delay: isReduced
-                      ? 0
-                      : slideTimings.beat2DelaySec +
-                        slideTimings.beat2AnimDurationSec * 0.38,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                >
-                  {line1}
-                </motion.span>
+                {line1 ? (
+                  <motion.span
+                    className="block"
+                    initial={isReduced ? false : { opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: isReduced
+                        ? 0
+                        : slideTimings.beat2AnimDurationSec * 0.32,
+                      delay: isReduced
+                        ? 0
+                        : slideTimings.beat2DelaySec +
+                          slideTimings.beat2AnimDurationSec * 0.38,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                  >
+                    {line1}
+                  </motion.span>
+                ) : null}
                 <motion.span
                   className="block text-[#7A232B]"
                   initial={isReduced ? false : { opacity: 0, y: 24, scale: 0.94 }}
@@ -2478,7 +2477,7 @@ export function WrappedSlideshow({
                     delay: isReduced
                       ? 0
                       : slideTimings.beat2DelaySec +
-                        slideTimings.beat2AnimDurationSec * 0.65,
+                        slideTimings.beat2AnimDurationSec * (line1 ? 0.65 : 0.45),
                     ease: [0.22, 1, 0.36, 1],
                   }}
                 >
@@ -2493,22 +2492,7 @@ export function WrappedSlideshow({
                 compact ? 'text-[17px]' : 'text-xl',
               )}
             >
-              {summary.earliestTap && summary.latestTap ? (
-                <>
-                  From your earliest{' '}
-                  <span className="font-wrapped-mono font-bold text-[#7A232B]">
-                    {summary.earliestTap.timeLabel}
-                  </span>{' '}
-                  tap at {toShortLocationLabel(summary.earliestTap.label)} to
-                  your latest{' '}
-                  <span className="font-wrapped-mono font-bold text-[#141415]">
-                    {summary.latestTap.timeLabel}
-                  </span>{' '}
-                  tap at {toShortLocationLabel(summary.latestTap.label)}.
-                </>
-              ) : (
-                summary.persona.summary
-              )}
+              {summary.persona.summary}
             </p>
           </div>
         );

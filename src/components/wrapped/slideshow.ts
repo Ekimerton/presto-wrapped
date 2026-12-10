@@ -435,3 +435,17 @@ export function getNextSlideIndex(
 export function getPrevSlideIndex(current: number): number {
   return Math.max(0, current - 1);
 }
+
+export function splitPersonaHeadline(title: string): [string | null, string] {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return ['TRANSIT', 'RIDER'];
+  if (words.length === 1) {
+    return [null, words[0].toUpperCase()];
+  }
+  if (words.length === 2) {
+    return [words[0].toUpperCase(), words[1].toUpperCase()];
+  }
+  const last = words[words.length - 1].toUpperCase();
+  const rest = words.slice(0, -1).join(' ').toUpperCase();
+  return [rest, last];
+}
