@@ -2,6 +2,7 @@ import type { WrappedSummary } from '@/wrappedStats.ts';
 
 export const DEFAULT_SLIDE_DURATION_SEC = 8;
 export const FLAIR_SLIDE_MAX_DURATION_MS = 6000;
+export const INTRO_SLIDE_EXTRA_DURATION_MS = 2000;
 export const MIN_SLIDE_DURATION_SEC = 2;
 export const MAX_SLIDE_DURATION_SEC = 30;
 export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds.v3';
@@ -9,7 +10,7 @@ export const SLIDE_DURATION_STORAGE_KEY = 'presto_wrapped.slideSeconds.v3';
 export const CONTENT_BEAT2_DELAY_SEC = 1;
 export const CONTENT_BEAT2_ANIM_DURATION_SEC = 3;
 export const CONTENT_BEAT3_DELAY_SEC = 4;
-export const CONTENT_BEAT4_OFFSET_SEC = 0.7;
+export const CONTENT_BEAT4_OFFSET_SEC = 2;
 export const FLAIR_BEAT2_DELAY_SEC = 0;
 
 export const TTC_DOOR_CLOSE_DURATION_MS = 3762;
@@ -151,7 +152,13 @@ export function getSlideDurationMs(
   baseDurationSec: number,
 ): number {
   const baseMs = clampSlideDurationSec(baseDurationSec) * 1000;
-  return slide.isFlair ? Math.min(baseMs, FLAIR_SLIDE_MAX_DURATION_MS) : baseMs;
+  if (slide.isFlair) {
+    return Math.min(baseMs, FLAIR_SLIDE_MAX_DURATION_MS);
+  }
+  if (slide.id === 'intro') {
+    return baseMs + INTRO_SLIDE_EXTRA_DURATION_MS;
+  }
+  return baseMs;
 }
 
 export function getSlideAnimationTimings(

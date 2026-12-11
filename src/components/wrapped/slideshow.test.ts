@@ -13,6 +13,7 @@ import {
   getSlideAnimationTimings,
   getSlideDurationMs,
   getSlideTextRevealCueDelaysMs,
+  INTRO_SLIDE_EXTRA_DURATION_MS,
   loadSlideDurationSec,
   saveSlideDurationSec,
   splitPersonaHeadline,
@@ -252,18 +253,23 @@ describe('slideshow helpers', () => {
     ]);
   });
 
-  it('caps flair slide durations at 6s while preserving full base duration on content slides', () => {
+  it('caps flair slide durations at 6s, extends the intro slide by 2s, and preserves full base duration on other content slides', () => {
     const slides = buildWrappedSlides(makeSummary());
     const flair = slides.find((s) => s.isFlair);
-    const content = slides.find((s) => !s.isFlair);
+    const intro = slides.find((s) => s.id === 'intro');
+    const content = slides.find((s) => s.id === 'taps');
     expect(flair).toBeDefined();
+    expect(intro).toBeDefined();
     expect(content).toBeDefined();
-    if (!flair || !content) return;
+    if (!flair || !intro || !content) return;
 
     expect(FLAIR_SLIDE_MAX_DURATION_MS).toBe(6000);
+    expect(INTRO_SLIDE_EXTRA_DURATION_MS).toBe(2000);
     expect(getSlideDurationMs(flair, 8)).toBe(6000);
     expect(getSlideDurationMs(flair, 15)).toBe(6000);
     expect(getSlideDurationMs(flair, 4)).toBe(4000);
+    expect(getSlideDurationMs(intro, 8)).toBe(10000);
+    expect(getSlideDurationMs(intro, 10)).toBe(12000);
     expect(getSlideDurationMs(content, 8)).toBe(8000);
     expect(getSlideDurationMs(content, 10)).toBe(10000);
   });
@@ -431,11 +437,9 @@ describe('slideshow helpers', () => {
     expect(getSlideTextRevealCueDelaysMs(taps, contentTimings)).toEqual([
       0, 1000, 4000,
     ]);
+    expect(CONTENT_BEAT4_OFFSET_SEC).toBe(2);
     expect(getSlideTextRevealCueDelaysMs(intro, contentTimings)).toEqual([
-      0,
-      1000,
-      4000,
-      Math.round((4 + CONTENT_BEAT4_OFFSET_SEC) * 1000),
+      0, 1000, 4000, 6000,
     ]);
     expect(getSlideTextRevealCueDelaysMs(earliestLatest, contentTimings)).toEqual([
       0, 1000, 4000,

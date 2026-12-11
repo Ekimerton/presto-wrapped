@@ -46,6 +46,7 @@ import {
 import { AnimatedNumber } from './AnimatedNumber.tsx';
 import {
   buildWrappedSlides,
+  CONTENT_BEAT4_OFFSET_SEC,
   getFlairDoorAudioSchedule,
   getNextSlideIndex,
   getPrevSlideIndex,
@@ -2841,6 +2842,7 @@ export function WrappedSlideshow({
                   '--wrapped-beat-1-delay': `${slideTimings.beat1DelaySec}s`,
                   '--wrapped-beat-2-delay': `${slideTimings.beat2DelaySec}s`,
                   '--wrapped-beat-3-delay': `${slideTimings.beat3DelaySec}s`,
+                  '--wrapped-beat-4-offset': `${CONTENT_BEAT4_OFFSET_SEC}s`,
                 } as CSSProperties
               }
               className="flex min-h-0 flex-1 flex-col"

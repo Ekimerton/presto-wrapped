@@ -1862,7 +1862,7 @@
 
 .wrapped-beat-4 {
   animation: wrappedBeatIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both
-    calc(var(--wrapped-beat-3-delay, 4s) + 0.7s);
+    calc(var(--wrapped-beat-3-delay, 4s) + var(--wrapped-beat-4-offset, 2s));
 }
 
 @media (prefers-reduced-motion: reduce) {
