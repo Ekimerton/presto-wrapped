@@ -123,9 +123,9 @@ describe('slideshow helpers', () => {
     expect(saveSlideDurationSec(12)).toBe(12);
   });
 
-  it('builds all 21 White Tile flair and content slides in section order', () => {
+  it('builds all 20 White Tile flair and content slides in section order', () => {
     const full = buildWrappedSlides(makeSummary());
-    expect(full).toHaveLength(21);
+    expect(full).toHaveLength(20);
     expect(full.map((s) => s.id)).toEqual([
       'flair-intro',
       'intro',
@@ -143,7 +143,6 @@ describe('slideshow helpers', () => {
       'flair-rhythm',
       'time-of-day',
       'earliest-latest',
-      'months',
       'flair-persona',
       'persona',
       'persona-secondary',
@@ -209,7 +208,6 @@ describe('slideshow helpers', () => {
       'flair-rhythm',
       'time-of-day',
       'earliest-latest',
-      'months',
       'flair-persona',
       'persona',
       'persona-secondary',
@@ -254,7 +252,6 @@ describe('slideshow helpers', () => {
       'modes',
       'flair-rhythm',
       'time-of-day',
-      'months',
       'flair-persona',
       'persona',
       'persona-secondary',
@@ -465,11 +462,11 @@ describe('slideshow helpers', () => {
       0, 1000, 4000,
     ]);
     expect(getSlideTextRevealCueDelaysMs(persona, contentTimings)).toEqual([
-      0, 2140, 2950, 4000,
+      0, 1000, 1750, 4000,
     ]);
     expect(
       getSlideTextRevealCueDelaysMs(secondaryPersona, contentTimings),
-    ).toEqual([0, 2140, 2950, 4000]);
+    ).toEqual([0, 1000, 1750, 4000]);
     expect(
       getSlideTextRevealCueDelaysMs(taps, contentTimings, {
         prefersReducedMotion: true,

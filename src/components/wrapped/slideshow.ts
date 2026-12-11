@@ -101,7 +101,6 @@ export type WrappedSlideId =
   | 'flair-rhythm'
   | 'time-of-day'
   | 'earliest-latest'
-  | 'months'
   | 'flair-persona'
   | 'persona'
   | 'persona-secondary'
@@ -216,19 +215,13 @@ export function getSlideTextRevealCueDelaysMs(
   }
 
   if (slide.id === 'persona' || slide.id === 'persona-secondary') {
-    const line1Ms = Math.max(
-      0,
-      Math.round(
-        (timings.beat2DelaySec + timings.beat2AnimDurationSec * 0.38) * 1000,
-      ),
-    );
     const line2Ms = Math.max(
       0,
       Math.round(
-        (timings.beat2DelaySec + timings.beat2AnimDurationSec * 0.65) * 1000,
+        (timings.beat2DelaySec + timings.beat2AnimDurationSec * 0.25) * 1000,
       ),
     );
-    return [beat1Ms, line1Ms, line2Ms, beat3Ms];
+    return [beat1Ms, beat2Ms, line2Ms, beat3Ms];
   }
 
   return [beat1Ms, beat2Ms, beat3Ms];
@@ -411,7 +404,6 @@ export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] 
   }
 
   slides.push(
-    makeSlideMeta('months', 'rhythm', 'Across the Calendar', 'Monthly Activity'),
     makeSlideMeta(
       'flair-persona',
       'persona',

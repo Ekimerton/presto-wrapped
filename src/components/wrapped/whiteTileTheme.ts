@@ -280,7 +280,6 @@ const TILE_LAYOUTS: Record<WrappedSlideId, ScatteredTileSpec[]> = {
   'flair-rhythm': FLAIR_RHYTHM_TILES,
   'time-of-day': RHYTHM_CHART_TILES,
   'earliest-latest': EARLIEST_LATEST_TILES,
-  months: RHYTHM_CHART_TILES,
   'flair-persona': FLAIR_PERSONA_TILES,
   persona: PERSONA_CONTENT_TILES,
   'persona-secondary': PERSONA_SECONDARY_CONTENT_TILES,

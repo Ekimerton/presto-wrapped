@@ -38,7 +38,6 @@ import { cn } from '@/lib/utils.ts';
 import {
   getSubwayLineNumbersForStation,
   type ModeBreakdownItem,
-  type MonthBucket,
   type RankedStatItem,
   type WrappedPeriod,
   type WrappedSummary,
@@ -77,31 +76,6 @@ interface WrappedSlideshowProps {
   onSwitchToAllPage: () => void;
   onExit?: () => void;
 }
-
-const UTC_FULL_MONTH_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'UTC',
-  month: 'long',
-});
-
-const UTC_SHORT_MONTH_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'UTC',
-  month: 'short',
-});
-
-const MONTH_LETTERS = [
-  'J',
-  'F',
-  'M',
-  'A',
-  'M',
-  'J',
-  'J',
-  'A',
-  'S',
-  'O',
-  'N',
-  'D',
-] as const;
 
 const AGENCY_SHORT_LABELS: Array<[RegExp, string]> = [
   [/toronto transit commission|\bttc\b/i, 'TTC'],
@@ -302,41 +276,6 @@ function toShortLocationLabel(raw: string): string {
       .replace(/\b([a-z])/g, (m) => m.toUpperCase());
   }
   return withoutTrailingStation;
-}
-
-function formatFullMonth(monthKey: string, includeYear: boolean): string {
-  const [y, m] = monthKey.split('-').map(Number);
-  if (!Number.isFinite(y) || !Number.isFinite(m)) return monthKey;
-  const date = new Date(Date.UTC(y, m - 1, 1));
-  const full = UTC_FULL_MONTH_FORMATTER.format(date);
-  return includeYear ? `${full} ${y}` : full;
-}
-
-function buildTwelveMonthSeries(
-  year: number,
-  buckets: MonthBucket[],
-): Array<{
-  key: string;
-  axisTick: string;
-  fullLabel: string;
-  taps: number;
-  spentCents: number;
-}> {
-  const byKey = new Map(buckets.map((b) => [b.key, b]));
-  return MONTH_LETTERS.map((letter, idx) => {
-    const key = `${year}-${String(idx + 1).padStart(2, '0')}`;
-    const existing = byKey.get(key);
-    const fullLabel = UTC_FULL_MONTH_FORMATTER.format(
-      new Date(Date.UTC(year, idx, 1)),
-    );
-    return {
-      key,
-      axisTick: letter,
-      fullLabel,
-      taps: existing?.taps ?? 0,
-      spentCents: existing?.spentCents ?? 0,
-    };
-  });
 }
 
 function buildPieSlicePath(
@@ -2206,201 +2145,6 @@ export function WrappedSlideshow({
         );
       }
 
-      case 'months': {
-        const isSingleYear = effectivePeriod.startsWith('year:');
-        const series = isSingleYear
-          ? buildTwelveMonthSeries(
-              Number(effectivePeriod.slice(5)),
-              summary.monthlyBreakdown,
-            )
-          : summary.monthlyBreakdown.map((b) => {
-              const [y, m] = b.key.split('-').map(Number);
-              const date = new Date(Date.UTC(y, m - 1, 1));
-              return {
-                key: b.key,
-                axisTick:
-                  summary.monthlyBreakdown.length <= 12
-                    ? UTC_SHORT_MONTH_FORMATTER.format(date)
-                        .charAt(0)
-                        .toUpperCase()
-                    : UTC_SHORT_MONTH_FORMATTER.format(date).slice(0, 3),
-                fullLabel: formatFullMonth(b.key, true),
-                taps: b.taps,
-                spentCents: b.spentCents,
-              };
-            });
-
-        const busiestKey = summary.busiestMonth?.key ?? null;
-        const maxMonthTaps = Math.max(1, ...series.map((s) => s.taps));
-        const busiestFullName = summary.busiestMonth
-          ? formatFullMonth(summary.busiestMonth.key, !isSingleYear)
-          : '—';
-        const leastFullName = summary.leastPopularMonth
-          ? formatFullMonth(summary.leastPopularMonth.key, !isSingleYear)
-          : null;
-        const monthStaggerSpan =
-          series.length > 1 ? slideTimings.beat2AnimDurationSec * 0.4 : 0;
-        const monthBarDuration = Math.max(
-          0.35,
-          slideTimings.beat2AnimDurationSec - monthStaggerSpan,
-        );
-
-        return (
-          <div
-            id="wrapped-months-section"
-            key={`months-${slideRunKey}`}
-            className={cn(
-              'flex min-h-0 flex-1 flex-col justify-start px-6',
-              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
-            )}
-            style={contentTopStyle}
-          >
-            <p
-              className={cn(
-                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
-                compact ? 'text-[21px]' : 'text-2xl',
-              )}
-            >
-              Some months were busier than others. Your biggest transit month
-              was…
-            </p>
-
-            <div className="wrapped-beat-2">
-              <div
-                id="wrapped-busiest-month"
-                className={cn(
-                  'flex items-baseline justify-between gap-2',
-                  compact ? 'mb-3' : 'mb-6',
-                )}
-              >
-                <span
-                  className={cn(
-                    'font-display font-black tracking-tight text-[#4E2647]',
-                    compact ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl',
-                  )}
-                >
-                  {busiestFullName}
-                </span>
-                <span className="font-wrapped-mono shrink-0 text-sm font-bold text-[#141415]/75 tabular-nums">
-                  {summary.busiestMonth ? (
-                    <>
-                      <AnimatedNumber
-                        value={summary.busiestMonth.taps}
-                        duration={slideTimings.beat2AnimDurationSec}
-                        delay={slideTimings.beat2DelaySec}
-                        immediate
-                        mono={false}
-                        sound
-                        replayKey={slideRunKey}
-                      />{' '}
-                      {summary.busiestMonth.taps === 1 ? 'tap' : 'taps'}
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </span>
-              </div>
-
-              {series.length > 0 ? (
-                <>
-                  <div
-                    className={cn(
-                      'flex items-end gap-2 border-b border-[#141415]/20 pb-2',
-                      compact ? 'h-32' : 'h-44',
-                    )}
-                  >
-                    {series.map((bar, idx) => {
-                      const ratio = bar.taps / maxMonthTaps;
-                      const heightPct =
-                        bar.taps === 0
-                          ? 4
-                          : Math.max(10, Math.round(ratio * 100));
-                      const isBusiest = bar.key === busiestKey;
-                      const opacity = Math.min(
-                        0.58,
-                        Math.max(0.18, +(0.15 + ratio * 0.42).toFixed(2)),
-                      );
-                      const barDelay =
-                        slideTimings.beat2DelaySec +
-                        (series.length > 1
-                          ? (idx / (series.length - 1)) * monthStaggerSpan
-                          : 0);
-                      return (
-                        <motion.div
-                          key={bar.key}
-                          initial={isReduced ? false : { scaleY: 0 }}
-                          animate={{ scaleY: 1 }}
-                          transition={{
-                            duration: isReduced ? 0 : monthBarDuration,
-                            delay: isReduced ? 0 : barDelay,
-                            ease: [0.22, 1, 0.36, 1],
-                          }}
-                          className="flex-1 rounded-t"
-                          style={{
-                            height: `${heightPct}%`,
-                            transformOrigin: 'bottom center',
-                            backgroundColor: isBusiest
-                              ? '#4E2647'
-                              : `rgba(20, 20, 21, ${bar.taps === 0 ? 0.08 : opacity})`,
-                          }}
-                          title={`${bar.fullLabel}: ${bar.taps} ${bar.taps === 1 ? 'tap' : 'taps'}`}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    className={cn(
-                      'font-wrapped-mono grid gap-2 text-center text-[11px] font-bold text-[#141415]/60',
-                      compact ? 'pt-2' : 'pt-2.5',
-                    )}
-                    style={{
-                      gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {series.map((bar, idx) => {
-                      const isBusiest = bar.key === busiestKey;
-                      const showLabel =
-                        series.length <= 12 ||
-                        isBusiest ||
-                        idx === 0 ||
-                        idx === series.length - 1 ||
-                        idx % Math.ceil(series.length / 6) === 0;
-                      return (
-                        <span
-                          key={bar.key}
-                          className={cn(isBusiest && 'text-[#4E2647]')}
-                        >
-                          {showLabel ? bar.axisTick : ''}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : null}
-            </div>
-
-            <p
-              className={cn(
-                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
-                compact ? 'text-[17px]' : 'text-xl',
-              )}
-            >
-              Across{' '}
-              <span className="font-black text-[#4E2647]">
-                {summary.activeDays.toLocaleString('en-CA')} active{' '}
-                {summary.activeDays === 1 ? 'day' : 'days'}
-              </span>
-              , {busiestFullName} topped them all
-              {leastFullName && summary.leastPopularMonth
-                ? ` (and ${leastFullName} was quietest at ${summary.leastPopularMonth.taps.toLocaleString('en-CA')})`
-                : ''}
-              .
-            </p>
-          </div>
-        );
-      }
-
       case 'persona':
       case 'persona-secondary': {
         const isSecondary = currentSlide.id === 'persona-secondary';
@@ -2426,73 +2170,35 @@ export function WrappedSlideshow({
             : longestWordLen >= 10
               ? 'text-[42px] sm:text-[46px]'
               : 'text-[52px] sm:text-[56px]';
-        const personaDots = isSecondary
-          ? [false, true, true, true, false, true]
-          : [true, true, true, false, true, false];
 
         return (
           <div
             key={`${currentSlide.id}-${slideRunKey}`}
             className={cn(
               'flex min-h-0 flex-1 flex-col justify-start px-6',
-              compact ? 'gap-3.5 pb-4' : 'gap-6 pb-10',
+              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
             )}
             style={contentTopStyle}
           >
-            <div className="wrapped-beat-1 flex flex-col items-start gap-2">
-              <span className="font-display inline-flex items-center rounded-full border border-[#7A232B]/25 bg-[#7A232B]/10 px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-[#7A232B] uppercase">
-                {isSecondary ? 'Secondary Persona' : 'Primary Persona'}
-              </span>
-              <p
-                className={cn(
-                  'font-display max-w-[330px] leading-snug font-bold text-[#141415]',
-                  compact ? 'text-[20px]' : 'text-2xl',
-                )}
-              >
-                {isSecondary ? (
-                  'And based on what you rode to get there, your secondary persona is…'
-                ) : (
-                  <>
-                    Based on where you travelled over{' '}
-                    {summary.activeDays.toLocaleString('en-CA')}{' '}
-                    {summary.activeDays === 1 ? 'day' : 'days'}, your primary
-                    persona is…
-                  </>
-                )}
-              </p>
-            </div>
+            <p
+              className={cn(
+                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                compact ? 'text-[21px]' : 'text-2xl',
+              )}
+            >
+              {isSecondary ? (
+                'And based on what you rode to get there, your secondary persona is…'
+              ) : (
+                <>
+                  Based on where you travelled over{' '}
+                  {summary.activeDays.toLocaleString('en-CA')}{' '}
+                  {summary.activeDays === 1 ? 'day' : 'days'}, your primary
+                  persona is…
+                </>
+              )}
+            </p>
 
             <div className="wrapped-beat-2">
-              <div
-                className={cn(
-                  'inline-grid grid-cols-2',
-                  compact ? 'mb-4 gap-2' : 'mb-7 gap-2.5',
-                )}
-                aria-hidden="true"
-              >
-                {personaDots.map((isRed, idx) => (
-                  <motion.span
-                    key={idx}
-                    initial={isReduced ? false : { scale: 0, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{
-                      duration: isReduced
-                        ? 0
-                        : Math.min(0.35, slideTimings.beat2AnimDurationSec * 0.14),
-                      delay: isReduced
-                        ? 0
-                        : slideTimings.beat2DelaySec +
-                          idx * (slideTimings.beat2AnimDurationSec * 0.065),
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className={cn(
-                      'h-3.5 w-3.5 rounded-full',
-                      isRed ? 'bg-[#7A232B]' : 'bg-[#141415]/15',
-                    )}
-                  />
-                ))}
-              </div>
-
               <h1
                 id={
                   isSecondary
@@ -2513,10 +2219,7 @@ export function WrappedSlideshow({
                       duration: isReduced
                         ? 0
                         : slideTimings.beat2AnimDurationSec * 0.32,
-                      delay: isReduced
-                        ? 0
-                        : slideTimings.beat2DelaySec +
-                          slideTimings.beat2AnimDurationSec * 0.38,
+                      delay: isReduced ? 0 : slideTimings.beat2DelaySec,
                       ease: [0.22, 1, 0.36, 1],
                     }}
                   >
@@ -2534,7 +2237,7 @@ export function WrappedSlideshow({
                     delay: isReduced
                       ? 0
                       : slideTimings.beat2DelaySec +
-                        slideTimings.beat2AnimDurationSec * (line1 ? 0.65 : 0.45),
+                        (line1 ? slideTimings.beat2AnimDurationSec * 0.25 : 0),
                     ease: [0.22, 1, 0.36, 1],
                   }}
                 >
