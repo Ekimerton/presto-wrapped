@@ -3,7 +3,6 @@ import {
   clearStopLookupCacheForTests,
   handleHealthRequest,
   handleSyncRequest,
-  type StopCatalogStore,
 } from './prestoSync.ts';
 
 beforeEach(() => {
@@ -1650,6 +1649,7 @@ describe('handleSyncRequest', () => {
     const res = await handleSyncRequest(
       makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
       mockFetch,
+      { staticCatalog: new Map() },
     );
 
     expect(res.status).toBe(200);
@@ -1765,6 +1765,7 @@ describe('handleSyncRequest', () => {
     const res = await handleSyncRequest(
       makeSyncPostRequest({ email: 'rider@example.com', password: 'secret' }),
       mockFetch,
+      { staticCatalog: new Map() },
     );
 
     expect(res.status).toBe(200);
@@ -3878,6 +3879,7 @@ describe('handleSyncRequest', () => {
         password: 'password123',
       }),
       mockFetch,
+      { staticCatalog: new Map() },
     );
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
@@ -3898,24 +3900,7 @@ describe('handleSyncRequest', () => {
   });
 });
 
-describe('shared global stop catalog (StopCatalogStore)', () => {
-  function createMockStopCatalogStore() {
-    const kv = new Map<string, string>();
-    const gets: string[] = [];
-    const puts: Array<{ key: string; value: string }> = [];
-    const store: StopCatalogStore = {
-      async get(key) {
-        gets.push(key);
-        return kv.get(key) ?? null;
-      },
-      async put(key, value) {
-        puts.push({ key, value });
-        kv.set(key, value);
-      },
-    };
-    return { kv, gets, puts, store };
-  }
-
+describe('bundled static JSON & in-memory stop catalog', () => {
   function makeB2cFetch(
     emailTag: string,
     cardFpan: string,
@@ -4038,11 +4023,56 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
     return { fetchImpl, enrichmentCalls };
   }
 
-  it('populates KV from User 1, reuses across cold isolate for User 2 without enrichment calls or extra KV writes, and stores no PII', async () => {
-    const mockKv = createMockStopCatalogStore();
-    const waitUntilPromises: Array<Promise<unknown>> = [];
+  it('resolves GO Transit and UP Express stop IDs directly from bundled api/prestoStopCatalog.json on a cold isolate with zero upstream enrichment calls', async () => {
+    clearStopLookupCacheForTests();
+    const goUpRun = makeB2cFetch('static', '31240100001010001', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T09:00:00Z',
+                tripPrice: 680,
+                newEpurseBalance: 2000,
+                serviceProviderId: 1,
+                tapOnLocationId: 1,
+                tapOffLocationId: 10,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T10:00:00Z',
+                tripPrice: 1235,
+                newEpurseBalance: 765,
+                serviceProviderId: 14,
+                tapOnLocationId: 101,
+                tapOffLocationId: 104,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
 
-    // User 1 discovers TTC subway (STOPS_11), TTC bus (getDomainValues), MiWay (same-event), and GO (STOPS_1)
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'go-up@example.com',
+        password: 'password123',
+      }),
+      goUpRun.fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{ location: string }>;
+    };
+    expect(data.events.map((e) => e.location)).toEqual([
+      'Union Station → Pearson Station',
+      'Agincourt GO Station Rail → Bronte GO Station Rail',
+    ]);
+    expect(goUpRun.enrichmentCalls).toEqual([]);
+  });
+
+  it('reuses discovered TTC and MiWay stops in-memory across users within a warm isolate without extra upstream calls', async () => {
     const user1 = makeB2cFetch('u1', '31240100001111001', {
       onGetEvents: () =>
         new Response(
@@ -4073,42 +4103,11 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
                 deviceInfo: { deviceTopology: { locationId: 4021 } },
                 locationName: 'BURNHAMTHORPE RD AT HURONTARIO ST',
               },
-              {
-                discriminator: 'Usage',
-                tapTime: '2026-12-04T11:00:00Z',
-                tripPrice: 560,
-                newEpurseBalance: 770,
-                serviceProviderId: 1,
-                tapOnLocationId: 31,
-                tapOffLocationId: 1,
-              },
             ],
           }),
           { status: 200 },
         ),
       onQueryDomainValues: (url, queryKey) => {
-        if (
-          url.includes('api-prod.prestoprod.net') &&
-          queryKey === 'STOPS_1'
-        ) {
-          return new Response(
-            JSON.stringify({
-              domainValues: [
-                {
-                  domainValueId: 31,
-                  value: 31,
-                  enLabel: 'Mississauga-Lisgar GO',
-                },
-                {
-                  domainValueId: 1,
-                  value: 1,
-                  enLabel: 'Union Station GO',
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        }
         if (
           url.includes('atscustomerciam.prestoprod.net') &&
           queryKey === 'STOPS_11'
@@ -4126,7 +4125,9 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
             { status: 200 },
           );
         }
-        return new Response(JSON.stringify({ domainValues: [] }), { status: 200 });
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
       },
       onGetDomainValues: (domainId, ids) => {
         if (domainId === 50 && ids.includes(24912)) {
@@ -4143,53 +4144,22 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
             { status: 200 },
           );
         }
-        return new Response(JSON.stringify({ domainValues: [] }), { status: 200 });
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
       },
     });
 
     const res1 = await handleSyncRequest(
       makeSyncPostRequest({
-        email: 'user1-secret@example.com',
-        password: 'super-secret-password-u1',
+        email: 'user1@example.com',
+        password: 'password111',
       }),
       user1.fetchImpl,
-      {
-        stopCatalog: mockKv.store,
-        waitUntil: (p) => {
-          waitUntilPromises.push(p);
-        },
-      },
     );
     expect(res1.status).toBe(200);
-    expect(waitUntilPromises.length).toBeGreaterThan(0);
-    await Promise.all(waitUntilPromises);
 
-    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:11') ?? '{}')).toEqual({
-      '18511': 'ST GEORGE STATION',
-      '24912': 'DUFFERIN ST AT QUEEN ST W',
-    });
-    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:6') ?? '{}')).toEqual({
-      '4021': 'BURNHAMTHORPE RD AT HURONTARIO ST',
-    });
-    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:1') ?? '{}')).toEqual({
-      '1': 'Union Station GO',
-      '31': 'Mississauga-Lisgar GO',
-    });
-
-    // Zero PII invariant across all persisted KV entries
-    const serializedKv = Array.from(mockKv.kv.entries()).map(
-      ([k, v]) => `${k}:${v}`,
-    ).join('\n');
-    expect(serializedKv).not.toContain('user1-secret');
-    expect(serializedKv).not.toContain('super-secret-password');
-    expect(serializedKv).not.toContain('dpan-u1');
-    expect(serializedKv).not.toContain('31240100001111001');
-    expect(serializedKv).not.toContain('2026-12-04');
-
-    // Simulate a cold Worker isolate: clear all in-memory stop caches, keep only mockKv
-    clearStopLookupCacheForTests();
-    const putsBeforeUser2 = mockKv.puts.length;
-
+    // Same warm isolate, different user whose events contain only numeric stop IDs
     const user2 = makeB2cFetch('u2', '31240100002222002', {
       onGetEvents: () =>
         new Response(
@@ -4219,15 +4189,6 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
                 serviceProviderId: 6,
                 locationId: 4021,
               },
-              {
-                discriminator: 'Usage',
-                tapTime: '2026-12-05T09:30:00Z',
-                tripPrice: 560,
-                newEpurseBalance: 1770,
-                serviceProviderId: 1,
-                tapOnLocationId: 31,
-                tapOffLocationId: 1,
-              },
             ],
           }),
           { status: 200 },
@@ -4240,31 +4201,26 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
         password: 'password222',
       }),
       user2.fetchImpl,
-      { stopCatalog: mockKv.store },
     );
     expect(res2.status).toBe(200);
     const data2 = (await res2.json()) as {
       events: Array<{ location: string }>;
     };
     expect(data2.events.map((e) => e.location)).toEqual([
-      'Mississauga-Lisgar GO → Union Station GO',
       'BURNHAMTHORPE RD AT HURONTARIO ST',
       'DUFFERIN ST AT QUEEN ST W',
       'ST GEORGE STATION',
     ]);
-    // 0 upstream enrichment requests and 0 KV puts on cache hit
     expect(user2.enrichmentCalls).toEqual([]);
-    expect(mockKv.puts.length).toBe(putsBeforeUser2);
   });
 
-  it('persists exact usage matches to shared KV but never persists fuzzy lagged matches', async () => {
-    const mockKv = createMockStopCatalogStore();
-    const syncRun = makeB2cFetch('fuzzy', '31240100003333003', {
+  it('shares exact usage matches in the runtime catalog while excluding fuzzy lagged matches', async () => {
+    const user1 = makeB2cFetch('fuzzy1', '31240100003333003', {
       onGetEvents: () =>
         new Response(
           JSON.stringify({
             events: [
-              // 2-min lagged fuzzy match -> enriches locally only, never written to KV
+              // 2-min lagged fuzzy match -> enriches locally only, never shared in runtime catalog
               {
                 discriminator: 'Usage',
                 tapTime: '2026-12-03T16:00:00Z',
@@ -4273,7 +4229,7 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
                 serviceProviderId: 11,
                 deviceInfo: { deviceTopology: { locationId: 91001 } },
               },
-              // Exact timestamp match -> written to shared KV
+              // Exact timestamp match -> shared in runtime catalog
               {
                 discriminator: 'Usage',
                 tapTime: '2026-12-03T18:00:00Z',
@@ -4310,33 +4266,68 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
         ),
     });
 
-    const res = await handleSyncRequest(
+    const res1 = await handleSyncRequest(
       makeSyncPostRequest({
-        email: 'fuzzy@example.com',
+        email: 'fuzzy1@example.com',
         password: 'password123',
       }),
-      syncRun.fetchImpl,
-      { stopCatalog: mockKv.store },
+      user1.fetchImpl,
     );
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as {
+    expect(res1.status).toBe(200);
+    const data1 = (await res1.json()) as {
       events: Array<{ location: string }>;
     };
-    expect(data.events.map((e) => e.location)).toEqual([
+    expect(data1.events.map((e) => e.location)).toEqual([
       'EXACT USAGE STOP',
       'FUZZY LAGGED STOP',
     ]);
 
-    const ttcBucket = JSON.parse(
-      mockKv.kv.get('stops:v1:sp:11') ?? '{}',
-    ) as Record<string, string>;
-    expect(ttcBucket['91002']).toBe('EXACT USAGE STOP');
-    expect(ttcBucket['91001']).toBeUndefined();
+    // A second user on the same warm isolate gets 91002 immediately, NOT 91001
+    const user2 = makeB2cFetch('fuzzy2', '31240100004444004', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T16:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1280,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 91001 } },
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T18:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 950,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 91002 } },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
+
+    const res2 = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'fuzzy2@example.com',
+        password: 'password123',
+      }),
+      user2.fetchImpl,
+    );
+    expect(res2.status).toBe(200);
+    const data2 = (await res2.json()) as {
+      events: Array<{ location: string }>;
+    };
+    expect(data2.events[0]?.location).toBe('EXACT USAGE STOP');
+    expect(data2.events[1]?.location).not.toBe('FUZZY LAGGED STOP');
+    expect(user2.enrichmentCalls.length).toBeGreaterThan(0);
   });
 
-  it('rejects generic, paired-arrow, PII-like, and Retailer labels from KV and degrades gracefully on KV failures', async () => {
-    const mockKv = createMockStopCatalogStore();
-    const sanitizeRun = makeB2cFetch('san', '31240100004444004', {
+  it('rejects generic, paired-arrow, PII-like, and Retailer labels from the shared runtime catalog', async () => {
+    const user1 = makeB2cFetch('san1', '31240100005555005', {
       onGetEvents: () =>
         new Response(
           JSON.stringify({
@@ -4403,41 +4394,66 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
 
     const sanRes = await handleSyncRequest(
       makeSyncPostRequest({
-        email: 'san@example.com',
+        email: 'san1@example.com',
         password: 'password123',
       }),
-      sanitizeRun.fetchImpl,
-      { stopCatalog: mockKv.store },
+      user1.fetchImpl,
     );
     expect(sanRes.status).toBe(200);
-    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:11') ?? '{}')).toEqual({
-      '55001': 'VALID TTC STOP',
-    });
-    expect(mockKv.kv.has('stops:v1:sp:15')).toBe(false);
 
-    // KV errors in get() / put() must never abort a user's sync
-    clearStopLookupCacheForTests();
-    const brokenStore: StopCatalogStore = {
-      async get() {
-        throw new Error('KV read timeout');
-      },
-      async put() {
-        throw new Error('KV write quota exceeded');
-      },
-    };
-    const resilientRun = makeB2cFetch('resilient', '31240100005555005', {
+    // Second user with only numeric IDs confirms only 55001 entered the shared catalog
+    const user2 = makeB2cFetch('san2', '31240100006666006', {
       onGetEvents: () =>
         new Response(
           JSON.stringify({
             events: [
               {
                 discriminator: 'Usage',
-                tapTime: '2026-12-05T10:00:00Z',
+                tapTime: '2026-12-05T08:00:00Z',
                 tripPrice: 330,
-                newEpurseBalance: 1500,
+                newEpurseBalance: 2000,
                 serviceProviderId: 11,
-                locationId: 66001,
-                locationName: 'SPADINA STATION',
+                locationId: 55001,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:10:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1670,
+                serviceProviderId: 11,
+                locationId: 55002,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:20:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1340,
+                serviceProviderId: 11,
+                locationId: 55003,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:30:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1010,
+                serviceProviderId: 11,
+                locationId: 55004,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:40:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 680,
+                serviceProviderId: 11,
+                locationId: 55005,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:50:00Z',
+                tripPrice: 500,
+                newEpurseBalance: 180,
+                serviceProviderId: 15,
+                locationId: 55006,
               },
             ],
           }),
@@ -4445,20 +4461,24 @@ describe('shared global stop catalog (StopCatalogStore)', () => {
         ),
     });
 
-    const resBroken = await handleSyncRequest(
+    const verifyRes = await handleSyncRequest(
       makeSyncPostRequest({
-        email: 'resilient@example.com',
+        email: 'san2@example.com',
         password: 'password123',
       }),
-      resilientRun.fetchImpl,
-      { stopCatalog: brokenStore },
+      user2.fetchImpl,
     );
-    expect(resBroken.status).toBe(200);
-    const dataBroken = (await resBroken.json()) as {
+    expect(verifyRes.status).toBe(200);
+    const verifyData = (await verifyRes.json()) as {
       events: Array<{ location: string }>;
     };
-    expect(dataBroken.events[0]?.location).toBe('SPADINA STATION');
+    expect(verifyData.events.map((e) => e.location)).toEqual([
+      'Retailer',
+      'Toronto Transit Commission',
+      'Toronto Transit Commission',
+      'Toronto Transit Commission',
+      'Toronto Transit Commission',
+      'VALID TTC STOP',
+    ]);
   });
 });
-
-

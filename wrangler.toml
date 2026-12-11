@@ -23,9 +23,5 @@ invocation_logs = true
 enabled = true
 head_sampling_rate = 0.1
 
-[[kv_namespaces]]
-binding = "STOP_CATALOG_KV"
-id = "425572294d024c7c86c6baf0127efd83"
-
 [limits]
 cpu_ms = 60000

@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
-"""Fetch public PRESTO GO Transit (sp:1) & UP Express (sp:14) stop catalogs.
+"""Generate api/prestoStopCatalog.json from public PRESTO GO Transit & UP Express catalogs.
 
-Outputs compact JSON payloads matching api/prestoStopCatalog.ts serialization:
-  stops:v1:sp:1   (SALES_STOPS_1 overlaid by STOPS_1)
-  stops:v1:sp:14  (SALES_STOPS_14 overlaid by STOPS_14)
+Fetches SALES_STOPS_1 / STOPS_1 ("1": GO Transit) and SALES_STOPS_14 / STOPS_14
+("14": UP Express), preserves any other agency stop buckets already present in
+api/prestoStopCatalog.json, and writes sorted compact JSON.
 
 Usage:
-  python3 scripts/seed-presto-public-stops.py --out-dir /tmp/presto-seed
+  python3 scripts/generate-presto-stop-catalog.py
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import pathlib
 import re
 import sys
 import urllib.request
-from pathlib import Path
 
 DOMAIN_QUERY_PUBLIC_URL = (
     "https://api-prod.prestoprod.net/atsnewcustomer/v3/domain/queryDomainValues"
 )
 APIM_KEY = "4464e49440d644d2962d6796ec93571a"
 MAX_ENTRIES_PER_BUCKET = 25_000
+ALLOWED_PROVIDER_IDS = {1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14}
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+DEFAULT_OUTPUT_PATH = REPO_ROOT / "api" / "prestoStopCatalog.json"
 
 NON_STOP_ACTIVITY_RE = re.compile(
     r"^(?:load|reload|refund|top[- ]?up|fare inspection|block event|"
@@ -54,7 +58,7 @@ GENERIC_LOCATION_LABELS = {
 }
 
 
-def sanitize_stop_label(raw_label: str, agency_name: str) -> str | None:
+def sanitize_stop_label(raw_label: str, agency_name: str = "") -> str | None:
     clean = " ".join(raw_label.strip().split())
     if len(clean) < 2 or len(clean) > 120:
         return None
@@ -69,7 +73,9 @@ def sanitize_stop_label(raw_label: str, agency_name: str) -> str | None:
     if clean.isdigit():
         return None
     lower = clean.lower()
-    if lower == agency_name.strip().lower() or lower in GENERIC_LOCATION_LABELS:
+    if (
+        agency_name.strip() and lower == agency_name.strip().lower()
+    ) or lower in GENERIC_LOCATION_LABELS:
         return None
     return clean
 
@@ -131,7 +137,9 @@ def parse_domain_stop_map(data: object, agency_name: str) -> dict[int, str]:
             num_val = val_raw
         elif isinstance(val_raw, str) and val_raw.strip().isdigit():
             num_val = int(val_raw.strip())
-        value_id = num_val if num_val is not None and 0 < num_val < 10_000_000 else None
+        value_id = (
+            num_val if num_val is not None and 0 < num_val < 10_000_000 else None
+        )
 
         entries.append((domain_value_id, value_id, label))
 
@@ -154,50 +162,76 @@ def build_agency_catalog(agency_name: str, query_keys: list[str]) -> dict[int, s
     return merged
 
 
-def serialize_catalog(stops: dict[int, str]) -> str:
-    sorted_items = {
-        str(k): stops[k]
-        for k in sorted(stops.keys())[:MAX_ENTRIES_PER_BUCKET]
-    }
-    return json.dumps(sorted_items, ensure_ascii=False, separators=(",", ":"))
+def load_existing_other_buckets(output_path: pathlib.Path) -> dict[int, dict[int, str]]:
+    if not output_path.exists():
+        return {}
+    try:
+        raw = json.loads(output_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+
+    preserved: dict[int, dict[int, str]] = {}
+    for sp_key, raw_stops in raw.items():
+        if not str(sp_key).isdigit():
+            continue
+        sp_id = int(sp_key)
+        if sp_id not in ALLOWED_PROVIDER_IDS or not isinstance(raw_stops, dict):
+            continue
+        bucket: dict[int, str] = {}
+        for stop_key, raw_label in raw_stops.items():
+            if not str(stop_key).isdigit() or not isinstance(raw_label, str):
+                continue
+            stop_id = int(stop_key)
+            if not (0 < stop_id < 10_000_000):
+                continue
+            clean = sanitize_stop_label(raw_label)
+            if clean:
+                bucket[stop_id] = clean
+        if bucket:
+            preserved[sp_id] = bucket
+    return preserved
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--out-dir",
-        type=Path,
-        default=None,
-        help="Directory where stops_v1_sp_1.json and stops_v1_sp_14.json are written.",
+        "--output",
+        type=pathlib.Path,
+        default=DEFAULT_OUTPUT_PATH,
+        help="Path to write api/prestoStopCatalog.json",
     )
     args = parser.parse_args()
 
-    go_stops = build_agency_catalog("GO Transit", ["SALES_STOPS_1", "STOPS_1"])
-    up_stops = build_agency_catalog("UP Express", ["SALES_STOPS_14", "STOPS_14"])
+    catalog = load_existing_other_buckets(args.output)
+    catalog[1] = build_agency_catalog("GO Transit", ["SALES_STOPS_1", "STOPS_1"])
+    catalog[14] = build_agency_catalog("UP Express", ["SALES_STOPS_14", "STOPS_14"])
 
-    payloads = {
-        "stops:v1:sp:1": serialize_catalog(go_stops),
-        "stops:v1:sp:14": serialize_catalog(up_stops),
+    sorted_catalog = {
+        str(sp_id): {
+            str(stop_id): catalog[sp_id][stop_id]
+            for stop_id in sorted(catalog[sp_id].keys())[:MAX_ENTRIES_PER_BUCKET]
+        }
+        for sp_id in sorted(catalog.keys())
+        if catalog[sp_id]
     }
 
-    if args.out_dir is not None:
-        args.out_dir.mkdir(parents=True, exist_ok=True)
-        (args.out_dir / "stops_v1_sp_1.json").write_text(
-            payloads["stops:v1:sp:1"], encoding="utf-8"
-        )
-        (args.out_dir / "stops_v1_sp_14.json").write_text(
-            payloads["stops:v1:sp:14"], encoding="utf-8"
-        )
+    encoded = json.dumps(sorted_catalog, ensure_ascii=False, separators=(",", ":"))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(encoded + "\n", encoding="utf-8")
 
     print(
         json.dumps(
             {
-                "sp:1": {"count": len(go_stops), "bytes": len(payloads["stops:v1:sp:1"])},
-                "sp:14": {"count": len(up_stops), "bytes": len(payloads["stops:v1:sp:14"])},
+                "output": str(args.output),
+                "bytes": len(encoded),
+                "agencies": {k: len(v) for k, v in sorted_catalog.items()},
                 "samples": {
-                    "sp:1:1": go_stops.get(1),
-                    "sp:1:77": go_stops.get(77),
-                    "sp:14:101": up_stops.get(101),
+                    "sp:1:1": sorted_catalog.get("1", {}).get("1"),
+                    "sp:1:10": sorted_catalog.get("1", {}).get("10"),
+                    "sp:14:101": sorted_catalog.get("14", {}).get("101"),
+                    "sp:14:104": sorted_catalog.get("14", {}).get("104"),
                 },
             },
             indent=2,

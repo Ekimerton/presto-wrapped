@@ -8,19 +8,12 @@ import type {
 } from '../src/types.ts';
 import {
   ALLOWED_CATALOG_PROVIDER_IDS,
-  clearSharedStopCatalogMemoryForTests,
-  DOMAIN_CATALOG_KEY,
-  getAgencyCatalogKey,
-  getCatalogBucketCacheAgeMs,
+  clearRuntimeStopCatalogForTests,
+  getRuntimeStopCatalogMaps,
   isValidCatalogStopId,
-  L1_REFRESH_COOLDOWN_MS,
-  loadSharedStopCatalogMaps,
-  persistSharedStopCatalogUpdates,
+  recordRuntimeStopCatalogUpdates,
   sanitizeCatalogStopLabel,
-  type StopCatalogStore,
 } from './prestoStopCatalog.ts';
-
-export type { StopCatalogStore };
 
 const B2C_BASE = 'https://prestocardprodb2c.b2clogin.com/b2cprestocard.net';
 const POLICY = 'B2C_1A_MOBILE_SIGNINUP';
@@ -88,7 +81,7 @@ const stopLookupCache = new Map<string, Map<number, string>>();
 
 export function clearStopLookupCacheForTests(): void {
   stopLookupCache.clear();
-  clearSharedStopCatalogMemoryForTests();
+  clearRuntimeStopCatalogForTests();
 }
 
 const SERVICE_PROVIDER_NAMES: Record<number, string> = {
@@ -1532,8 +1525,7 @@ interface SyncCoreResult {
 }
 
 export interface SyncRequestOptions {
-  stopCatalog?: StopCatalogStore;
-  waitUntil?: (promise: Promise<unknown>) => void;
+  staticCatalog?: ReadonlyMap<number, ReadonlyMap<number, string>>;
 }
 
 export async function handleSyncRequest(
@@ -1602,8 +1594,7 @@ export async function handleSyncRequest(
       maxEventsPerCard,
       pageSize,
       fetchImpl,
-      stopCatalog: options?.stopCatalog,
-      waitUntil: options?.waitUntil,
+      staticCatalog: options?.staticCatalog,
     });
     return jsonResponse(result.body, result.status, result.extraHeaders);
   }
@@ -1635,8 +1626,7 @@ export async function handleSyncRequest(
           maxEventsPerCard,
           pageSize,
           fetchImpl,
-          stopCatalog: options?.stopCatalog,
-          waitUntil: options?.waitUntil,
+          staticCatalog: options?.staticCatalog,
           onProgress: (ev) => {
             sendLine({ type: 'progress', ...ev });
           },
@@ -1700,8 +1690,7 @@ async function runSyncCore(params: {
   pageSize: number;
   fetchImpl: typeof fetch;
   onProgress?: (ev: SyncProgressEvent) => void;
-  stopCatalog?: StopCatalogStore;
-  waitUntil?: (promise: Promise<unknown>) => void;
+  staticCatalog?: ReadonlyMap<number, ReadonlyMap<number, string>>;
 }): Promise<SyncCoreResult> {
   const {
     email,
@@ -1710,8 +1699,7 @@ async function runSyncCore(params: {
     pageSize,
     fetchImpl,
     onProgress,
-    stopCatalog,
-    waitUntil,
+    staticCatalog,
   } = params;
   const syncStartedAt = Date.now();
   const discoveredBySp = new Map<number, Map<number, string>>();
@@ -3447,10 +3435,9 @@ async function runSyncCore(params: {
 
     const initialCatalogSpIds = collectCatalogSpIds();
     if (initialCatalogSpIds.size > 0) {
-      const sharedCatalog = await loadSharedStopCatalogMaps(
-        stopCatalog,
+      const sharedCatalog = getRuntimeStopCatalogMaps(
         Array.from(initialCatalogSpIds),
-        { includeDomain: true },
+        staticCatalog,
       );
 
       // Overlay any already-warm in-memory domain maps from stopLookupCache without network calls
@@ -3482,40 +3469,6 @@ async function runSyncCore(params: {
         spStops: combinedSpStops,
         domainStops: sharedCatalog.domain,
       });
-
-      if (stopCatalog) {
-        const remainingSpIds = collectCatalogSpIds();
-        if (remainingSpIds.size > 0) {
-          const forceRefreshSpIds = new Set<number>();
-          for (const spId of remainingSpIds) {
-            const age = getCatalogBucketCacheAgeMs(getAgencyCatalogKey(spId));
-            if (age !== null && age >= L1_REFRESH_COOLDOWN_MS) {
-              forceRefreshSpIds.add(spId);
-            }
-          }
-          const domainAge = getCatalogBucketCacheAgeMs(DOMAIN_CATALOG_KEY);
-          if (
-            forceRefreshSpIds.size > 0 ||
-            (domainAge !== null && domainAge >= L1_REFRESH_COOLDOWN_MS)
-          ) {
-            const refreshed = await loadSharedStopCatalogMaps(
-              stopCatalog,
-              Array.from(remainingSpIds),
-              {
-                includeDomain: true,
-                forceRefreshSpIds:
-                  forceRefreshSpIds.size > 0
-                    ? forceRefreshSpIds
-                    : remainingSpIds,
-              },
-            );
-            applyStopMapsToCardBundles({
-              spStops: refreshed.bySp,
-              domainStops: refreshed.domain,
-            });
-          }
-        }
-      }
     }
 
     // Multi-endpoint usage enrichment for missing Tap On / Tap Off locations
@@ -4626,17 +4579,12 @@ async function runSyncCore(params: {
   }
 
   if (discoveredBySp.size > 0 || discoveredDomain.size > 0) {
-    const persistPromise = persistSharedStopCatalogUpdates(stopCatalog, {
+    recordRuntimeStopCatalogUpdates({
       bySp: discoveredBySp,
       domain: discoveredDomain,
       authoritativeDomainOverride,
       authoritativeOverrideSpIds,
     });
-    if (waitUntil) {
-      waitUntil(persistPromise);
-    } else {
-      await persistPromise;
-    }
   }
 
   const payload: SyncResponse = {

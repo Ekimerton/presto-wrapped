@@ -16,7 +16,7 @@ PRESTO Wrapped keeps that proxy **100% stateless and auditable** (`api/prestoSyn
 - **No refresh tokens:** `offline_access` is omitted from the OAuth scope and `rememberMe=false` is sent to B2C, so no long-lived token is ever created.
 - **No caching:** every response returns `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`, and `Referrer-Policy: no-referrer`.
 - **Client-side storage only:** fetched cards and trip events are saved locally on your phone (`localStorage`) so repeated syncs merge cleanly and you can export CSV or JSON anytime.
-- **Zero-PII shared stop catalog (`STOP_CATALOG_KV`):** Workers KV caches only anonymous numeric transit stop ID → stop name mappings (e.g., `18511 → "ST GEORGE STATION"`) so station/bus stop names are fetched once and reused across users; no credentials, tokens, cards, timestamps, or trip history are ever stored.
+- **Bundled public stop catalog (`api/prestoStopCatalog.json`):** Public GO Transit and UP Express numeric stop ID → stop name mappings ship as static JSON right inside the bundle so station names resolve locally without any KV store or database.
 - **Bring-your-own proxy:** CORS is enabled on `/api/sync` and `/api/health`, so anyone can deploy their own Cloudflare Worker instance (`presto-wrapped`) and paste its URL into Settings.
 
 ---

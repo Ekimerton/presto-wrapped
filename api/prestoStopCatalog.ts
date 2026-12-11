@@ -1,24 +1,10 @@
-export interface StopCatalogStore {
-  get(key: string): Promise<string | null>;
-  put(
-    key: string,
-    value: string,
-    options?: { expirationTtl?: number },
-  ): Promise<void>;
-}
+import staticStopCatalogJson from './prestoStopCatalog.json' with { type: 'json' };
 
 export const ALLOWED_CATALOG_PROVIDER_IDS = new Set<number>([
   1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14,
 ]);
 
-export const DOMAIN_CATALOG_KEY = 'stops:v1:domain';
 export const MAX_ENTRIES_PER_BUCKET = 25_000;
-export const L1_TTL_MS = 15 * 60_000;
-export const L1_REFRESH_COOLDOWN_MS = 60_000;
-
-export function getAgencyCatalogKey(spId: number): string {
-  return `stops:v1:sp:${spId}`;
-}
 
 export function isValidCatalogStopId(stopId: number): boolean {
   return Number.isInteger(stopId) && stopId > 0 && stopId < 10_000_000;
@@ -49,127 +35,115 @@ export function sanitizeCatalogStopLabel(
   return clean;
 }
 
-interface L1BucketEntry {
-  map: Map<number, string>;
-  loadedAt: number;
-}
+function parseBundledStopCatalog(
+  raw: unknown,
+): ReadonlyMap<number, ReadonlyMap<number, string>> {
+  const catalog = new Map<number, ReadonlyMap<number, string>>();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return catalog;
+  }
 
-const l1CatalogCache = new Map<string, L1BucketEntry>();
-
-export function clearSharedStopCatalogMemoryForTests(): void {
-  l1CatalogCache.clear();
-}
-
-function parseCatalogBucketJson(raw: string | null): Map<number, string> {
-  const out = new Map<number, string>();
-  if (!raw) return out;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return out;
+  for (const [spKey, rawBucket] of Object.entries(
+    raw as Record<string, unknown>,
+  )) {
+    const spId = Number(spKey);
+    if (!Number.isInteger(spId) || !ALLOWED_CATALOG_PROVIDER_IDS.has(spId)) {
+      continue;
     }
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      const stopId = Number(k);
-      if (!isValidCatalogStopId(stopId)) continue;
-      if (typeof v !== 'string') continue;
-      const clean = v.trim().replace(/\s+/g, ' ');
+    if (!rawBucket || typeof rawBucket !== 'object' || Array.isArray(rawBucket)) {
+      continue;
+    }
+    const bucket = new Map<number, string>();
+    for (const [stopKey, rawVal] of Object.entries(
+      rawBucket as Record<string, unknown>,
+    )) {
+      const stopId = Number(stopKey);
+      if (!isValidCatalogStopId(stopId) || typeof rawVal !== 'string') {
+        continue;
+      }
+      const clean = rawVal.trim().replace(/\s+/g, ' ');
       if (!passesBaseStopLabelChecks(clean)) continue;
-      out.set(stopId, clean);
-      if (out.size >= MAX_ENTRIES_PER_BUCKET) break;
+      bucket.set(stopId, clean);
+      if (bucket.size >= MAX_ENTRIES_PER_BUCKET) break;
     }
-  } catch {
-    return new Map();
-  }
-  return out;
-}
-
-export function serializeCatalogBucketMap(map: Map<number, string>): string {
-  const obj: Record<string, string> = {};
-  const sortedIds = Array.from(map.keys()).sort((a, b) => a - b);
-  for (const id of sortedIds) {
-    if (!isValidCatalogStopId(id)) continue;
-    const label = map.get(id);
-    if (!label) continue;
-    obj[String(id)] = label;
-    if (Object.keys(obj).length >= MAX_ENTRIES_PER_BUCKET) break;
-  }
-  return JSON.stringify(obj);
-}
-
-export function getCatalogBucketCacheAgeMs(key: string): number | null {
-  const entry = l1CatalogCache.get(key);
-  return entry ? Date.now() - entry.loadedAt : null;
-}
-
-export async function readCatalogBucket(
-  store: StopCatalogStore | undefined,
-  key: string,
-  forceKvRefresh = false,
-): Promise<Map<number, string>> {
-  const now = Date.now();
-  const cached = l1CatalogCache.get(key);
-  if (cached && now - cached.loadedAt < L1_TTL_MS) {
-    if (!forceKvRefresh || now - cached.loadedAt < L1_REFRESH_COOLDOWN_MS) {
-      return new Map(cached.map);
+    if (bucket.size > 0) {
+      catalog.set(spId, bucket);
     }
   }
 
-  if (!store) {
-    return cached ? new Map(cached.map) : new Map();
-  }
-
-  try {
-    const raw = await store.get(key);
-    const parsed = parseCatalogBucketJson(raw);
-    l1CatalogCache.set(key, { map: parsed, loadedAt: Date.now() });
-    return new Map(parsed);
-  } catch {
-    return cached ? new Map(cached.map) : new Map();
-  }
+  return catalog;
 }
 
-export async function loadSharedStopCatalogMaps(
-  store: StopCatalogStore | undefined,
+const STATIC_STOP_CATALOG: ReadonlyMap<number, ReadonlyMap<number, string>> =
+  parseBundledStopCatalog(staticStopCatalogJson);
+
+const runtimeStopsBySp = new Map<number, Map<number, string>>();
+const runtimeDomainStops = new Map<number, string>();
+
+export function getBundledStopCatalog(): ReadonlyMap<
+  number,
+  ReadonlyMap<number, string>
+> {
+  return STATIC_STOP_CATALOG;
+}
+
+export function clearRuntimeStopCatalogForTests(): void {
+  runtimeStopsBySp.clear();
+  runtimeDomainStops.clear();
+}
+
+export function getRuntimeStopCatalogMaps(
   spIds: number[],
-  options?: { includeDomain?: boolean; forceRefreshSpIds?: Set<number> },
-): Promise<{ bySp: Map<number, Map<number, string>>; domain: Map<number, string> }> {
+  staticCatalog: ReadonlyMap<
+    number,
+    ReadonlyMap<number, string>
+  > = STATIC_STOP_CATALOG,
+): { bySp: Map<number, Map<number, string>>; domain: Map<number, string> } {
   const validSpIds = Array.from(
     new Set(spIds.filter((id) => ALLOWED_CATALOG_PROVIDER_IDS.has(id))),
   );
-  const includeDomain = options?.includeDomain ?? true;
-  const forceRefreshSpIds = options?.forceRefreshSpIds;
-
   const bySp = new Map<number, Map<number, string>>();
-  const [spMaps, domain] = await Promise.all([
-    Promise.all(
-      validSpIds.map(async (spId) => {
-        const force = forceRefreshSpIds?.has(spId) ?? false;
-        const map = await readCatalogBucket(store, getAgencyCatalogKey(spId), force);
-        return [spId, map] as const;
-      }),
-    ),
-    includeDomain
-      ? readCatalogBucket(
-          store,
-          DOMAIN_CATALOG_KEY,
-          Boolean(forceRefreshSpIds && forceRefreshSpIds.size > 0),
-        )
-      : Promise.resolve(new Map<number, string>()),
-  ]);
 
-  for (const [spId, map] of spMaps) {
-    bySp.set(spId, map);
+  for (const spId of validSpIds) {
+    const staticMap = staticCatalog.get(spId);
+    const runtimeMap = runtimeStopsBySp.get(spId);
+    if (
+      (!staticMap || staticMap.size === 0) &&
+      (!runtimeMap || runtimeMap.size === 0)
+    ) {
+      bySp.set(spId, new Map());
+      continue;
+    }
+    const merged = new Map<number, string>();
+    if (staticMap) {
+      for (const [k, v] of staticMap.entries()) {
+        merged.set(k, v);
+      }
+    }
+    if (runtimeMap) {
+      for (const [k, v] of runtimeMap.entries()) {
+        if (!merged.has(k)) {
+          merged.set(k, v);
+        } else {
+          // Runtime authoritative updates can refine static values within the isolate
+          merged.set(k, v);
+        }
+      }
+    }
+    bySp.set(spId, merged);
   }
 
-  return { bySp, domain };
+  return {
+    bySp,
+    domain: new Map(runtimeDomainStops),
+  };
 }
 
 function mergeBucketMaps(
   target: Map<number, string>,
   incoming: Map<number, string>,
   allowOverride: boolean,
-): boolean {
-  let changed = false;
+): void {
   for (const [id, label] of incoming.entries()) {
     if (!isValidCatalogStopId(id)) continue;
     if (!passesBaseStopLabelChecks(label)) continue;
@@ -177,86 +151,38 @@ function mergeBucketMaps(
     if (prev === undefined) {
       if (target.size < MAX_ENTRIES_PER_BUCKET) {
         target.set(id, label);
-        changed = true;
       }
     } else if (allowOverride && prev !== label) {
       target.set(id, label);
-      changed = true;
     }
-  }
-  return changed;
-}
-
-async function upsertCatalogBucket(
-  store: StopCatalogStore | undefined,
-  key: string,
-  incoming: Map<number, string>,
-  allowOverride: boolean,
-): Promise<void> {
-  if (incoming.size === 0) return;
-
-  const currentL1 = l1CatalogCache.get(key)?.map ?? new Map<number, string>();
-  const l1Merged = new Map(currentL1);
-  const hasDelta = mergeBucketMaps(l1Merged, incoming, allowOverride);
-  if (!hasDelta) {
-    return;
-  }
-
-  l1CatalogCache.set(key, { map: l1Merged, loadedAt: Date.now() });
-
-  if (!store) return;
-
-  try {
-    const existingRaw = await store.get(key);
-    const kvMap = parseCatalogBucketJson(existingRaw);
-    const kvChanged = mergeBucketMaps(kvMap, incoming, allowOverride);
-    if (kvChanged) {
-      await store.put(key, serializeCatalogBucketMap(kvMap));
-    }
-    l1CatalogCache.set(key, { map: kvMap, loadedAt: Date.now() });
-  } catch {
-    // Non-fatal: sync response still succeeds if KV is unavailable or quota-limited.
   }
 }
 
-export async function persistSharedStopCatalogUpdates(
-  store: StopCatalogStore | undefined,
-  updates: {
-    bySp: Map<number, Map<number, string>>;
-    domain: Map<number, string>;
-    authoritativeDomainOverride?: boolean;
-    authoritativeOverrideSpIds?: Set<number>;
-  },
-): Promise<void> {
-  const allowDomainOverride = Boolean(updates.authoritativeDomainOverride);
-  const tasks: Array<Promise<void>> = [];
-
+export function recordRuntimeStopCatalogUpdates(updates: {
+  bySp: Map<number, Map<number, string>>;
+  domain: Map<number, string>;
+  authoritativeDomainOverride?: boolean;
+  authoritativeOverrideSpIds?: Set<number>;
+}): void {
   for (const [spId, spUpdates] of updates.bySp.entries()) {
     if (!ALLOWED_CATALOG_PROVIDER_IDS.has(spId) || spUpdates.size === 0) {
       continue;
     }
+    let target = runtimeStopsBySp.get(spId);
+    if (!target) {
+      target = new Map<number, string>();
+      runtimeStopsBySp.set(spId, target);
+    }
     const allowOverride =
       updates.authoritativeOverrideSpIds?.has(spId) ?? false;
-    tasks.push(
-      upsertCatalogBucket(
-        store,
-        getAgencyCatalogKey(spId),
-        spUpdates,
-        allowOverride,
-      ),
-    );
+    mergeBucketMaps(target, spUpdates, allowOverride);
   }
 
   if (updates.domain.size > 0) {
-    tasks.push(
-      upsertCatalogBucket(
-        store,
-        DOMAIN_CATALOG_KEY,
-        updates.domain,
-        allowDomainOverride,
-      ),
+    mergeBucketMaps(
+      runtimeDomainStops,
+      updates.domain,
+      Boolean(updates.authoritativeDomainOverride),
     );
   }
-
-  await Promise.all(tasks);
 }
