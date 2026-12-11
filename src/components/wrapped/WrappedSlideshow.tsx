@@ -77,19 +77,7 @@ interface WrappedSlideshowProps {
   onExit?: () => void;
 }
 
-const AGENCY_SHORT_LABELS: Array<[RegExp, string]> = [
-  [/toronto transit commission|\bttc\b/i, 'TTC'],
-  [/\bgo\s*transit\b|^go$/i, 'GO'],
-  [/up\s*express|union\s*pearson/i, 'UP Express'],
-  [/york\s*region|\byrt\b|viva/i, 'YRT'],
-  [/miway|mississauga/i, 'MiWay'],
-  [/brampton/i, 'Brampton'],
-  [/durham|\bdrt\b/i, 'DRT'],
-  [/hamilton|\bhsr\b/i, 'HSR'],
-  [/oakville/i, 'Oakville'],
-  [/burlington/i, 'Burlington'],
-  [/oc\s*transpo/i, 'OC Transpo'],
-];
+const BEEF_PATTY_PRICE_CENTS = 350;
 
 const slideMotionVariants = {
   enter: (direction: number) => ({
@@ -159,20 +147,6 @@ function getPeriodCopyParts(period: WrappedPeriod): {
     adjLabel: 'all-time',
     wrappedTitle: 'All-Time PRESTO Wrapped',
   };
-}
-
-function shortenAgencyName(agency: string): string {
-  for (const [pattern, short] of AGENCY_SHORT_LABELS) {
-    if (pattern.test(agency)) return short;
-  }
-  return agency.trim();
-}
-
-function formatEnglishList(items: string[]): string {
-  if (items.length === 0) return '';
-  if (items.length === 1) return items[0];
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 }
 
 function cleanSubwayStationUpper(raw: string): string {
@@ -1371,15 +1345,9 @@ export function WrappedSlideshow({
         );
 
       case 'spend': {
-        const agencyNames = Array.from(
-          new Set(
-            summary.topAgencies
-              .slice(0, 3)
-              .map((a) => shortenAgencyName(a.label))
-              .filter(Boolean),
-          ),
+        const beefPatties = Math.round(
+          summary.totalSpentCents / BEEF_PATTY_PRICE_CENTS,
         );
-        const agencyClause = formatEnglishList(agencyNames);
         const isFiveDigitsOrMore =
           Math.floor(summary.totalSpentCents / 100) >= 10000;
 
@@ -1434,22 +1402,31 @@ export function WrappedSlideshow({
                 compact ? 'text-[18px]' : 'text-xl',
               )}
             >
-              That’s an average of{' '}
-              <span className="font-wrapped-mono font-bold text-[#155748]">
-                {formatCad(summary.avgTapCents)}
-              </span>{' '}
-              per tap{agencyClause ? ` across ${agencyClause}` : ''}.
+              {beefPatties >= 1 ? (
+                <>
+                  That would buy roughly{' '}
+                  <span className="font-black text-[#155748]">
+                    ~{beefPatties.toLocaleString('en-CA')}
+                  </span>{' '}
+                  beef {beefPatties === 1 ? 'patty' : 'patties'}.
+                </>
+              ) : summary.totalSpentCents > 0 ? (
+                'That’s not quite enough for a beef patty yet.'
+              ) : (
+                <>
+                  That’s <span className="font-black text-[#155748]">~0</span> beef
+                  patties—you rode for free.
+                </>
+              )}
             </p>
           </div>
         );
       }
 
       case 'transfers': {
-        const exactPct =
+        const wholePct =
           summary.totalTaps > 0
-            ? Math.round(
-                (summary.freeTransferCount / summary.totalTaps) * 1000,
-              ) / 10
+            ? Math.round((summary.freeTransferCount / summary.totalTaps) * 100)
             : 0;
         return (
           <div
@@ -1473,8 +1450,8 @@ export function WrappedSlideshow({
             <div className="wrapped-beat-2 space-y-2">
               <AnimatedNumber
                 id="wrapped-free-transfers"
-                value={exactPct}
-                format="percent-1dp"
+                value={wholePct}
+                format="percent"
                 duration={slideTimings.beat2AnimDurationSec}
                 delay={slideTimings.beat2DelaySec}
                 immediate
@@ -1536,6 +1513,13 @@ export function WrappedSlideshow({
             : labelLen <= 9
               ? 'text-[54px] sm:text-[58px]'
               : 'text-[46px] sm:text-[50px]';
+        const countDuration = +(slideTimings.beat2AnimDurationSec * 0.7).toFixed(2);
+        const modeRevealDelay =
+          slideTimings.beat2DelaySec + slideTimings.beat2AnimDurationSec * 0.72;
+        const modeRevealDuration = Math.min(
+          0.45,
+          slideTimings.beat2AnimDurationSec * 0.2,
+        );
 
         return (
           <div
@@ -1560,16 +1544,13 @@ export function WrappedSlideshow({
             <div className="wrapped-beat-2">
               <div
                 className={cn(
-                  'font-display leading-none font-black tracking-tight text-[#1B3B6F]',
-                  sizeClass,
+                  'font-display font-extrabold tracking-tight text-[#141415] tabular-nums',
+                  compact ? 'text-2xl' : 'text-3xl',
                 )}
               >
-                {topMode.label}
-              </div>
-              <div className="font-display mt-1 text-3xl font-extrabold tracking-tight text-[#141415] tabular-nums">
                 <AnimatedNumber
                   value={topMode.taps}
-                  duration={slideTimings.beat2AnimDurationSec}
+                  duration={countDuration}
                   delay={slideTimings.beat2DelaySec}
                   immediate
                   mono={false}
@@ -1578,6 +1559,21 @@ export function WrappedSlideshow({
                 />{' '}
                 {topMode.taps === 1 ? 'tap' : 'taps'}
               </div>
+              <motion.div
+                initial={isReduced ? false : { opacity: 0, y: 18, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{
+                  duration: isReduced ? 0 : modeRevealDuration,
+                  delay: isReduced ? 0 : modeRevealDelay,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className={cn(
+                  'font-display mt-2 leading-none font-black tracking-tight text-[#1B3B6F]',
+                  sizeClass,
+                )}
+              >
+                {topMode.label}
+              </motion.div>
             </div>
 
             <p
@@ -1633,7 +1629,7 @@ export function WrappedSlideshow({
             <div
               className={cn(
                 'wrapped-beat-3 w-full',
-                compact ? 'space-y-1.5' : 'space-y-2',
+                compact ? 'space-y-1.5' : 'space-y-2.5',
               )}
             >
               {rankedModes.map((mode, idx) => {
@@ -1644,13 +1640,16 @@ export function WrappedSlideshow({
                     key={mode.id}
                     data-mode={mode.id}
                     className={cn(
-                      'flex items-center justify-between',
-                      compact ? 'text-[13px]' : 'text-sm',
+                      'flex items-center justify-between gap-3',
+                      compact ? 'text-base' : 'text-lg',
                     )}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-3">
                       <span
-                        className="h-3 w-3 shrink-0 rounded-xs"
+                        className={cn(
+                          'shrink-0 rounded-[3px]',
+                          compact ? 'h-3.5 w-3.5' : 'h-4 w-4',
+                        )}
                         style={{ backgroundColor: swatchColor }}
                         aria-hidden="true"
                       />
@@ -1658,7 +1657,12 @@ export function WrappedSlideshow({
                         {mode.label}
                       </span>
                     </div>
-                    <span className="font-wrapped-mono text-[#141415]/85 tabular-nums">
+                    <span
+                      className={cn(
+                        'font-wrapped-mono shrink-0 font-semibold text-[#141415]/85 tabular-nums',
+                        compact ? 'text-[15px]' : 'text-base',
+                      )}
+                    >
                       <strong
                         className={idx === 1 ? 'text-[#1B3B6F]' : undefined}
                       >

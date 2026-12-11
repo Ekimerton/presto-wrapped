@@ -214,6 +214,16 @@ export function getSlideTextRevealCueDelaysMs(
     return [beat1Ms, beat2Ms, beat3Ms, beat4Ms];
   }
 
+  if (slide.id === 'top-mode') {
+    const modeRevealMs = Math.max(
+      0,
+      Math.round(
+        (timings.beat2DelaySec + timings.beat2AnimDurationSec * 0.72) * 1000,
+      ),
+    );
+    return [beat1Ms, beat2Ms, modeRevealMs, beat3Ms];
+  }
+
   if (slide.id === 'persona' || slide.id === 'persona-secondary') {
     const line2Ms = Math.max(
       0,

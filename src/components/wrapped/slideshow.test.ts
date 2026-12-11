@@ -425,16 +425,24 @@ describe('slideshow helpers', () => {
     const flair = slides.find((s) => s.isFlair);
     const intro = slides.find((s) => s.id === 'intro');
     const taps = slides.find((s) => s.id === 'taps');
+    const topMode = slides.find((s) => s.id === 'top-mode');
     const earliestLatest = slides.find((s) => s.id === 'earliest-latest');
     const persona = slides.find((s) => s.id === 'persona');
     const secondaryPersona = slides.find((s) => s.id === 'persona-secondary');
     expect(
-      flair && intro && taps && earliestLatest && persona && secondaryPersona,
+      flair &&
+        intro &&
+        taps &&
+        topMode &&
+        earliestLatest &&
+        persona &&
+        secondaryPersona,
     ).toBeDefined();
     if (
       !flair ||
       !intro ||
       !taps ||
+      !topMode ||
       !earliestLatest ||
       !persona ||
       !secondaryPersona
@@ -453,6 +461,9 @@ describe('slideshow helpers', () => {
 
     expect(getSlideTextRevealCueDelaysMs(taps, contentTimings)).toEqual([
       0, 1000, 4000,
+    ]);
+    expect(getSlideTextRevealCueDelaysMs(topMode, contentTimings)).toEqual([
+      0, 1000, 3160, 4000,
     ]);
     expect(CONTENT_BEAT4_OFFSET_SEC).toBe(2);
     expect(getSlideTextRevealCueDelaysMs(intro, contentTimings)).toEqual([
