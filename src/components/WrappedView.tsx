@@ -646,14 +646,7 @@ export function WrappedView({
                   <CardTitle className="text-sm font-bold">Bus</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3.5 px-4">
-                  {summary.topBusRoutes.length === 0 ? (
-                    <p className="text-[12.5px] text-muted-foreground">
-                      {(summary.modeBreakdown.find((m) => m.id === 'bus')
-                        ?.taps ?? 0) === 0
-                        ? `No bus taps recorded in ${summary.periodLabel}.`
-                        : `No bus routes recorded in ${summary.periodLabel}.`}
-                    </p>
-                  ) : (
+                  {summary.topBusRoutes.length > 0 ? (
                     <div className="flex flex-col gap-2">
                       <span className="text-xs font-bold text-muted-foreground">
                         Top 5 Bus Routes
@@ -663,6 +656,23 @@ export function WrappedView({
                         replayKey={replayKey}
                       />
                     </div>
+                  ) : summary.topBusStops.length > 0 ? (
+                    <div className="flex flex-col gap-2">
+                      <span className="text-xs font-bold text-muted-foreground">
+                        Top 5 Bus Stops
+                      </span>
+                      <RankedList
+                        items={summary.topBusStops}
+                        replayKey={replayKey}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {(summary.modeBreakdown.find((m) => m.id === 'bus')
+                        ?.taps ?? 0) === 0
+                        ? `No bus taps recorded in ${summary.periodLabel}.`
+                        : `No bus routes recorded in ${summary.periodLabel}.`}
+                    </p>
                   )}
                 </CardContent>
               </Card>
@@ -810,27 +820,49 @@ export function WrappedView({
             </MotionSection>
 
             <MotionSection>
-              <Card className="gap-2.5 py-4 shadow-xs">
+              <Card className="gap-3 py-4 shadow-xs">
                 <CardHeader className="px-4 pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="text-sm font-bold">
-                      Your Transit Style
+                      Your Transit Personas
                     </CardTitle>
                     <Badge variant="outline" className="text-[11px]">
-                      Persona
+                      Personas
                     </Badge>
                   </div>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-1 px-4">
-                  <div
-                    id="wrapped-persona-title"
-                    className="text-lg font-extrabold tracking-tight text-primary"
-                  >
-                    {summary.persona.title}
+                <CardContent className="flex flex-col gap-3 px-4">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                      Where You Commuted
+                    </span>
+                    <div
+                      id="wrapped-persona-title"
+                      className="text-lg font-extrabold tracking-tight text-primary"
+                    >
+                      {summary.persona.title}
+                    </div>
+                    <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+                      {summary.persona.summary}
+                    </p>
                   </div>
-                  <p className="text-[13.5px] leading-relaxed text-muted-foreground">
-                    {summary.persona.summary}
-                  </p>
+
+                  <div className="h-px bg-border" />
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                      What You Rode
+                    </span>
+                    <div
+                      id="wrapped-secondary-persona-title"
+                      className="text-base font-extrabold tracking-tight text-foreground"
+                    >
+                      {summary.secondaryPersona.title}
+                    </div>
+                    <p className="text-[13px] leading-relaxed text-muted-foreground">
+                      {summary.secondaryPersona.summary}
+                    </p>
+                  </div>
                 </CardContent>
               </Card>
             </MotionSection>

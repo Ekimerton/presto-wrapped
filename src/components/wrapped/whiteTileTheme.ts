@@ -215,6 +215,22 @@ const PERSONA_CONTENT_TILES: ScatteredTileSpec[] = [
   { col: 1, row: 22, tone: 'primary', opacity: 0.8 },
 ];
 
+const PERSONA_SECONDARY_CONTENT_TILES: ScatteredTileSpec[] = [
+  { col: 1, row: 1, tone: 'primary', opacity: 1 },
+  { col: 4, row: 1, tone: 'secondary', opacity: 0.55 },
+  { col: 0, row: 2, tone: 'primary', opacity: 0.8 },
+  { col: 5, row: 2, tone: 'primary', opacity: 1 },
+  { col: 4, row: 8, tone: 'primary', opacity: 0.15 },
+  { col: 5, row: 11, tone: 'secondary', opacity: 0.25 },
+  { col: 0, row: 16, tone: 'primary', opacity: 0.15 },
+  { col: 2, row: 18, tone: 'primary', opacity: 1 },
+  { col: 5, row: 19, tone: 'primary', opacity: 0.8 },
+  { col: 1, row: 19, tone: 'secondary', opacity: 0.55 },
+  { col: 3, row: 20, tone: 'primary', opacity: 1 },
+  { col: 0, row: 21, tone: 'primary', opacity: 1 },
+  { col: 4, row: 22, tone: 'primary', opacity: 0.8 },
+];
+
 const FLAIR_INTRO_TILES: ScatteredTileSpec[] = [
   { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 4, row: 2, tone: 'secondary', opacity: 0.8 },
@@ -267,6 +283,7 @@ const TILE_LAYOUTS: Record<WrappedSlideId, ScatteredTileSpec[]> = {
   months: RHYTHM_CHART_TILES,
   'flair-persona': FLAIR_PERSONA_TILES,
   persona: PERSONA_CONTENT_TILES,
+  'persona-secondary': PERSONA_SECONDARY_CONTENT_TILES,
   finale: PERSONA_CONTENT_TILES,
 };
 

@@ -110,6 +110,32 @@ CONNECTOR_SPLIT_RE = re.compile(
 def normalize_ttc_stop_text(raw: str) -> str:
     """Keep 100% in sync with normalizeTtcStopText in src/ttcRouteLookup.ts."""
     s = raw.strip().upper()
+    # Strip quadrant side tokens like N/S, E/S, W/S and stop numbers before splitting slashes
+    s = re.sub(r"\b[NEWS]/[NEWS]\b", " ", s)
+    s = re.sub(r"\bSTOP\s*#?\s*\d+\b", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+
+    # Convert "STREET A - STREET B" into "STREET A AT STREET B" when no connector is present
+    has_connector = bool(re.search(r"[@&/]|\b(?:AT|OPP|OPPOSITE|NEAR)\b", s))
+    if not has_connector:
+        dash_pair = re.match(r"^(.+?)\s+[-–—]\s+(.+)$", s)
+        if dash_pair:
+            rhs = dash_pair.group(2).strip()
+            is_facility_rhs = bool(
+                re.search(
+                    r"\b(?:STATION|STN|ENTRANCE|EXIT|CONCOURSE|PLATFORM|TERMINAL|BAY|LOOP)\b",
+                    rhs,
+                )
+            )
+            is_street_rhs = bool(
+                re.search(
+                    r"\b(?:ST|STREET|AVE|AVENUE|RD|ROAD|BLVD|BOULEVARD|DR|DRIVE|CRES|CRESCENT|CRT|COURT|PL|PLACE|PKWY|PKY|PARKWAY|TERR|TERRACE|GDNS|GARDENS|SQ|SQUARE|WAY|LANE|TRAIL|GATE|CIR|CIRCLE|LINE)(?:\s+(?:N|S|E|W|NORTH|SOUTH|EAST|WEST))?\.?$",
+                    rhs,
+                )
+            )
+            if is_street_rhs and not is_facility_rhs:
+                s = f"{dash_pair.group(1).strip()} AT {rhs}"
+
     # Strip trailing " - <Station/Landmark>" suffixes
     s = re.sub(r"\s+[-–—]\s+.*$", "", s)
     # Normalize Queen's and apostrophes before punctuation stripping
@@ -125,14 +151,19 @@ def normalize_ttc_stop_text(raw: str) -> str:
     )
     s = re.sub(r"\bBAY\s+\d+[A-Z]?\b", " ", s)
     s = re.sub(r"\bPLATFORM\s*\d*[A-Z]?\b", " ", s)
-    # Normalize connectors between street names
-    s = re.sub(r"\s*[@&/]\s*", " AT ", s)
-    s = re.sub(r"\bOPPOSITE\b", "OPP", s)
-    # Normalize compass directions and street type abbreviations
+    # Normalize compass directions first, then connector phrasing and street types
     s = re.sub(r"\bWEST\b", "W", s)
     s = re.sub(r"\bEAST\b", "E", s)
     s = re.sub(r"\bNORTH\b", "N", s)
     s = re.sub(r"\bSOUTH\b", "S", s)
+    # Normalize connectors between street names
+    s = re.sub(r"\s*[@&/]\s*", " AT ", s)
+    s = re.sub(r"([A-Z])\s+AND\s+(?=[A-Z])", r"\1 AT ", s)
+    s = re.sub(r"\bN\s+OF\b", "NORTH OF", s)
+    s = re.sub(r"\bS\s+OF\b", "SOUTH OF", s)
+    s = re.sub(r"\bE\s+OF\b", "EAST OF", s)
+    s = re.sub(r"\bW\s+OF\b", "WEST OF", s)
+    s = re.sub(r"\bOPPOSITE\b", "OPP", s)
     s = re.sub(r"\bSTREET\b", "ST", s)
     s = re.sub(r"\bAVENUE\b", "AVE", s)
     s = re.sub(r"\bBOULEVARD\b", "BLVD", s)
@@ -141,7 +172,7 @@ def normalize_ttc_stop_text(raw: str) -> str:
     s = re.sub(r"\bCRESCENT\b", "CRES", s)
     s = re.sub(r"\bCOURT\b", "CRT", s)
     s = re.sub(r"\bPLACE\b", "PL", s)
-    s = re.sub(r"\bPARKWAY\b", "PKWY", s)
+    s = re.sub(r"\b(?:PARKWAY|PKY)\b", "PKWY", s)
     s = re.sub(r"\bTERRACE\b", "TERR", s)
     s = re.sub(r"\bGARDENS\b", "GDNS", s)
     s = re.sub(r"\bSQUARE\b", "SQ", s)
@@ -164,6 +195,12 @@ def normalize_station_key(raw_station: str) -> str:
     s = re.sub(r"\bQUEEN['’]S\b", "QUEENS", s)
     s = re.sub(r"['’`.]", "", s)
     s = re.sub(r"\bSAINT\b", "ST", s)
+    s = re.sub(r"\b(?:STATION|STN)\s*[-–—]\s*.*$", " ", s)
+    s = re.sub(
+        r"\s+[-–—]\s+.*\b(?:ENTRANCE|EXIT|CONCOURSE|PLATFORM|MEZZANINE|LOBBY|GATE|LEVEL|SIDE|TERMINAL|BAY)\b.*$",
+        " ",
+        s,
+    )
     s = re.sub(r"\bBUS\s+BAY\b", " ", s)
     s = re.sub(r"\bBAY\s+\d+[A-Z]?\b", " ", s)
     s = re.sub(
@@ -208,9 +245,13 @@ def top_candidates(
     return result
 
 
+def is_community_bus(code: str) -> bool:
+    return len(code) == 3 and code.startswith("4")
+
+
 def filter_community_bus(counter: collections.Counter[str]) -> collections.Counter[str]:
     non_community = collections.Counter(
-        {k: v for k, v in counter.items() if not k.startswith("4")}
+        {k: v for k, v in counter.items() if not is_community_bus(k)}
     )
     return non_community if non_community else counter
 
@@ -409,7 +450,7 @@ def main() -> None:
                 bus_stop_raw_names.setdefault(norm_stop, raw_stop)
                 if primary:
                     bus_street_counts[primary][canon_bus] += 1
-                if not short.startswith("3") and not short.startswith("4"):
+                if not (len(short) == 3 and short[0] in ("3", "4")):
                     day_bus_norm_stops.add(norm_stop)
                 if station_key:
                     bus_station_counts[station_key][canon_bus] += 1

@@ -98,6 +98,31 @@ export function isTtcAgency(agency: string): boolean {
 export function normalizeTtcStopText(raw: string): string {
   // Keep 100% in sync with normalize_ttc_stop_text in scripts/generate-ttc-route-data.py.
   let s = raw.trim().toUpperCase();
+  // Strip quadrant side tokens like N/S, E/S, W/S and stop numbers before splitting slashes
+  s = s.replace(/\b[NEWS]\/[NEWS]\b/g, ' ');
+  s = s.replace(/\bSTOP\s*#?\s*\d+\b/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+
+  // Convert "STREET A - STREET B" into "STREET A AT STREET B" when no connector is present
+  const hasConnector = /[@&/]|\b(?:AT|OPP|OPPOSITE|NEAR)\b/.test(s);
+  if (!hasConnector) {
+    const dashPair = /^(.+?)\s+[-–—]\s+(.+)$/.exec(s);
+    if (dashPair) {
+      const rhs = dashPair[2].trim();
+      const isFacilityRhs =
+        /\b(?:STATION|STN|ENTRANCE|EXIT|CONCOURSE|PLATFORM|TERMINAL|BAY|LOOP)\b/.test(
+          rhs,
+        );
+      const isStreetRhs =
+        /\b(?:ST|STREET|AVE|AVENUE|RD|ROAD|BLVD|BOULEVARD|DR|DRIVE|CRES|CRESCENT|CRT|COURT|PL|PLACE|PKWY|PKY|PARKWAY|TERR|TERRACE|GDNS|GARDENS|SQ|SQUARE|WAY|LANE|TRAIL|GATE|CIR|CIRCLE|LINE)(?:\s+(?:N|S|E|W|NORTH|SOUTH|EAST|WEST))?\.?$/.test(
+          rhs,
+        );
+      if (isStreetRhs && !isFacilityRhs) {
+        s = `${dashPair[1].trim()} AT ${rhs}`;
+      }
+    }
+  }
+
   // Strip trailing " - <Station/Landmark>" suffixes
   s = s.replace(/\s+[-–—]\s+.*$/, '');
   // Normalize Queen's and apostrophes before punctuation stripping
@@ -112,14 +137,20 @@ export function normalizeTtcStopText(raw: string): string {
   );
   s = s.replace(/\bBAY\s+\d+[A-Z]?\b/g, ' ');
   s = s.replace(/\bPLATFORM\s*\d*[A-Z]?\b/g, ' ');
-  // Normalize connectors between street names
-  s = s.replace(/\s*[@&/]\s*/g, ' AT ');
-  s = s.replace(/\bOPPOSITE\b/g, 'OPP');
-  // Normalize compass directions and street type abbreviations
+  // Normalize compass directions first, then connector phrasing and street types
   s = s.replace(/\bWEST\b/g, 'W');
   s = s.replace(/\bEAST\b/g, 'E');
   s = s.replace(/\bNORTH\b/g, 'N');
   s = s.replace(/\bSOUTH\b/g, 'S');
+  // Normalize connectors between street names
+  s = s.replace(/\s*[@&/]\s*/g, ' AT ');
+  s = s.replace(/([A-Z])\s+AND\s+(?=[A-Z])/g, '$1 AT ');
+  s = s.replace(/\bN\s+OF\b/g, 'NORTH OF');
+  s = s.replace(/\bS\s+OF\b/g, 'SOUTH OF');
+  s = s.replace(/\bE\s+OF\b/g, 'EAST OF');
+  s = s.replace(/\bW\s+OF\b/g, 'WEST OF');
+  s = s.replace(/\bOPPOSITE\b/g, 'OPP');
+  // Normalize street type abbreviations
   s = s.replace(/\bSTREET\b/g, 'ST');
   s = s.replace(/\bAVENUE\b/g, 'AVE');
   s = s.replace(/\bBOULEVARD\b/g, 'BLVD');
@@ -128,7 +159,7 @@ export function normalizeTtcStopText(raw: string): string {
   s = s.replace(/\bCRESCENT\b/g, 'CRES');
   s = s.replace(/\bCOURT\b/g, 'CRT');
   s = s.replace(/\bPLACE\b/g, 'PL');
-  s = s.replace(/\bPARKWAY\b/g, 'PKWY');
+  s = s.replace(/\b(?:PARKWAY|PKY)\b/g, 'PKWY');
   s = s.replace(/\bTERRACE\b/g, 'TERR');
   s = s.replace(/\bGARDENS\b/g, 'GDNS');
   s = s.replace(/\bSQUARE\b/g, 'SQ');
@@ -289,7 +320,80 @@ function getSingleSegmentStreetcarCodes(segment: string): string[] {
   return [];
 }
 
-function getSingleSegmentBusCandidates(segment: string): {
+const STREET_TYPE_SUFFIX_RE =
+  /\s+(?:ST|AVE|RD|BLVD|DR|CRES|CRT|PL|PKWY|TERR|GDNS|SQ|WAY|LANE|TRAIL|GATE|CIR|LINE)(?:\s+([NEWS]))?$/;
+
+const TTC_BUS_STREET_STEM_ROUTES: Readonly<Record<string, readonly string[]>> =
+  (() => {
+    const dirStems = new Map<string, Set<string>>();
+    const bareStems = new Map<string, Set<string>>();
+    for (const [street, packed] of Object.entries(TTC_BUS_STREET_ROUTES)) {
+      const codes = parseRouteCodes(packed);
+      if (codes.length === 0) continue;
+      const m = STREET_TYPE_SUFFIX_RE.exec(street);
+      if (!m) continue;
+      const base = street.slice(0, m.index).trim();
+      if (!base || base.length < 3) continue;
+      if (m[1]) {
+        const dirKey = `${base} ${m[1]}`;
+        let set = dirStems.get(dirKey);
+        if (!set) {
+          set = new Set<string>();
+          dirStems.set(dirKey, set);
+        }
+        for (const c of codes) set.add(c);
+      } else {
+        let set = bareStems.get(base);
+        if (!set) {
+          set = new Set<string>();
+          bareStems.set(base, set);
+        }
+        for (const c of codes) set.add(c);
+      }
+    }
+    const out: Record<string, string[]> = {};
+    for (const [k, set] of bareStems.entries()) {
+      if (set.size > 0 && set.size <= 3) {
+        out[k] = Array.from(set);
+      }
+    }
+    for (const [k, set] of dirStems.entries()) {
+      if (set.size > 0 && set.size <= 3) {
+        out[k] = Array.from(set);
+      }
+    }
+    return out;
+  })();
+
+function lookupBusStreetCodes(streetKey: string): string[] {
+  const direct = parseRouteCodes(TTC_BUS_STREET_ROUTES[streetKey]);
+  if (direct.length > 0) return direct;
+
+  const bare = streetKey.replace(/\s+[NEWS]$/, '').trim();
+  if (bare !== streetKey) {
+    const bareCodes = parseRouteCodes(TTC_BUS_STREET_ROUTES[bare]);
+    if (bareCodes.length > 0) return bareCodes;
+  }
+
+  const stem = TTC_BUS_STREET_STEM_ROUTES[streetKey];
+  if (stem && stem.length > 0) return [...stem];
+
+  if (bare !== streetKey) {
+    const bareStem = TTC_BUS_STREET_STEM_ROUTES[bare];
+    if (bareStem && bareStem.length > 0) return [...bareStem];
+  }
+
+  return [];
+}
+
+function isNightOnlyCodes(codes: readonly string[]): boolean {
+  return codes.length > 0 && codes.every((c) => /^3\d{2}$/.test(c));
+}
+
+function getSingleSegmentBusCandidates(
+  segment: string,
+  options?: { isNightHour?: boolean },
+): {
   routes: string[];
   allowDefaultFallback: boolean;
 } {
@@ -298,6 +402,12 @@ function getSingleSegmentBusCandidates(segment: string): {
     return { routes: [], allowDefaultFallback: false };
   }
   const primary = extractPrimaryStreet(norm);
+  const connMatch = CONNECTOR_SPLIT_RE.exec(norm);
+  const partA = connMatch ? norm.slice(0, connMatch.index).trim() : null;
+  const partB = connMatch
+    ? norm.slice(connMatch.index + connMatch[0].length).trim()
+    : null;
+  const swappedKey = partA && partB ? `${partB} AT ${partA}` : null;
 
   // 1. Subway station bus bays / terminals without street intersection
   if (primary === null && STATION_BAY_HINT_RE.test(segment)) {
@@ -309,14 +419,34 @@ function getSingleSegmentBusCandidates(segment: string): {
         allowDefaultFallback: stationCodes.length === 1,
       };
     }
-    return { routes: [], allowDefaultFallback: false };
+    // Fall through so non-subway terminals/stations still check exact stop & street maps
   }
+
+  const resolveCrossStreetFallbackIfNightOnly = (
+    codes: string[],
+  ): string[] => {
+    if (options?.isNightHour === false && isNightOnlyCodes(codes)) {
+      if (swappedKey) {
+        const swappedCodes = parseRouteCodes(TTC_BUS_STOP_ROUTES[swappedKey]);
+        const daySwapped = swappedCodes.filter((c) => !/^3\d{2}$/.test(c));
+        if (daySwapped.length > 0) return daySwapped;
+      }
+      if (partB) {
+        const crossCodes = lookupBusStreetCodes(partB).filter(
+          (c) => !/^3\d{2}$/.test(c),
+        );
+        if (crossCodes.length > 0) return crossCodes;
+      }
+    }
+    return codes;
+  };
 
   // 2. Exact GTFS intersection / stop override
   const exactStopCodes = parseRouteCodes(TTC_BUS_STOP_ROUTES[norm]);
   if (exactStopCodes.length > 0) {
+    const resolved = resolveCrossStreetFallbackIfNightOnly(exactStopCodes);
     return {
-      routes: exactStopCodes.map(formatTtcRouteLabel),
+      routes: resolved.map(formatTtcRouteLabel),
       allowDefaultFallback: true,
     };
   }
@@ -332,23 +462,44 @@ function getSingleSegmentBusCandidates(segment: string): {
     }
   }
 
-  // 4. Primary street corridor lookup
+  // 4. Primary street, stem, standalone street, or street-address corridor lookup
   if (primary) {
-    const directStreetCodes = parseRouteCodes(TTC_BUS_STREET_ROUTES[primary]);
-    if (directStreetCodes.length > 0) {
+    const streetCodes = lookupBusStreetCodes(primary);
+    if (streetCodes.length > 0) {
+      const resolved = resolveCrossStreetFallbackIfNightOnly(streetCodes);
       return {
-        routes: directStreetCodes.map(formatTtcRouteLabel),
+        routes: resolved.map(formatTtcRouteLabel),
         allowDefaultFallback: true,
       };
     }
-    const barePrimary = primary.replace(/\s+[NEWS]$/, '').trim();
-    if (barePrimary !== primary) {
-      const bareStreetCodes = parseRouteCodes(
-        TTC_BUS_STREET_ROUTES[barePrimary],
-      );
-      if (bareStreetCodes.length > 0) {
+  } else {
+    const standaloneCandidates = [
+      norm,
+      norm.replace(/^\d+[A-Z]?\s+/, '').trim(),
+    ];
+    for (const key of standaloneCandidates) {
+      if (!key) continue;
+      const streetCodes = lookupBusStreetCodes(key);
+      if (streetCodes.length > 0) {
         return {
-          routes: bareStreetCodes.map(formatTtcRouteLabel),
+          routes: streetCodes.map(formatTtcRouteLabel),
+          allowDefaultFallback: true,
+        };
+      }
+    }
+  }
+
+  // 5. Swapped exact GTFS intersection ("B AT A") fallback when primary street did not resolve
+  if (swappedKey) {
+    const swappedStopCodes = parseRouteCodes(TTC_BUS_STOP_ROUTES[swappedKey]);
+    if (swappedStopCodes.length > 0) {
+      const daySwapped =
+        options?.isNightHour === false && isNightOnlyCodes(swappedStopCodes)
+          ? swappedStopCodes.filter((c) => !/^3\d{2}$/.test(c))
+          : swappedStopCodes;
+      if (daySwapped.length > 0) {
+        return {
+          routes: daySwapped.map(formatTtcRouteLabel),
           allowDefaultFallback: true,
         };
       }
@@ -370,6 +521,7 @@ function getSingleSegmentBusCandidates(segment: string): {
 export function getTtcRouteCandidates(
   stopLabel: string,
   mode: 'bus' | 'streetcar',
+  options?: { isNightHour?: boolean },
 ): { routes: string[]; allowDefaultFallback: boolean } {
   const segments = stopLabel
     .split('→')
@@ -402,7 +554,7 @@ export function getTtcRouteCandidates(
   }
 
   const perSegment = segments
-    .map((seg) => getSingleSegmentBusCandidates(seg))
+    .map((seg) => getSingleSegmentBusCandidates(seg, options))
     .filter((res) => res.routes.length > 0);
   if (perSegment.length === 0) {
     return { routes: [], allowDefaultFallback: false };

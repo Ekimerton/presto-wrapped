@@ -599,6 +599,7 @@ function buildRankedListSlide({
   beat3,
   slideRunKey,
   showSubwayBadges,
+  showRouteBadges = true,
   contentTopPaddingPx,
   timings,
   prefersReducedMotion,
@@ -610,6 +611,7 @@ function buildRankedListSlide({
   beat3: React.ReactNode;
   slideRunKey: number;
   showSubwayBadges?: boolean;
+  showRouteBadges?: boolean;
   contentTopPaddingPx: number;
   timings: SlideAnimationTimings;
   prefersReducedMotion: boolean;
@@ -778,7 +780,9 @@ function buildRankedListSlide({
             );
           }
 
-          const parsed = splitRouteBadgeAndName(item.label);
+          const parsed = showRouteBadges
+            ? splitRouteBadgeAndName(item.label)
+            : { code: null, name: item.label };
           return (
             <div
               key={item.label}
@@ -1755,24 +1759,37 @@ export function WrappedSlideshow({
       }
 
       case 'bus': {
-        const items = summary.topBusRoutes;
+        const hasRoutes = summary.topBusRoutes.length > 0;
+        const items = hasRoutes ? summary.topBusRoutes : summary.topBusStops;
         const topItem = items[0];
         if (!topItem) return null;
-        const parsedTop = splitRouteBadgeAndName(topItem.label);
+        const parsedTop = hasRoutes ? splitRouteBadgeAndName(topItem.label) : null;
 
         return (
           <div id="wrapped-bus-section" className="flex min-h-0 flex-1 flex-col">
             {buildRankedListSlide({
               items,
-              beat1:
-                'Above ground, you kept things moving. Your top bus routes were…',
-              beat3: (
+              showRouteBadges: hasRoutes,
+              beat1: hasRoutes
+                ? 'Above ground, you kept things moving. Your top bus routes were…'
+                : 'Above ground, you kept things moving. Your top bus stops were…',
+              beat3: hasRoutes && parsedTop ? (
                 <>
                   {parsedTop.code ? 'The ' : ''}
                   <span className="font-black text-[#B8522E]">
                     {parsedTop.prose}
                   </span>{' '}
                   was your go-to bus, with {topItem.count.toLocaleString('en-CA')}{' '}
+                  {topItem.count === 1 ? 'tap' : 'taps'}{' '}
+                  {periodCopy.trailingClause}.
+                </>
+              ) : (
+                <>
+                  <span className="font-black text-[#B8522E]">
+                    {toShortLocationLabel(topItem.label)}
+                  </span>{' '}
+                  was your go-to bus stop, with{' '}
+                  {topItem.count.toLocaleString('en-CA')}{' '}
                   {topItem.count === 1 ? 'tap' : 'taps'}{' '}
                   {periodCopy.trailingClause}.
                 </>
@@ -2365,8 +2382,13 @@ export function WrappedSlideshow({
         );
       }
 
-      case 'persona': {
-        const [line1, line2] = splitPersonaHeadline(summary.persona.title);
+      case 'persona':
+      case 'persona-secondary': {
+        const isSecondary = currentSlide.id === 'persona-secondary';
+        const activePersona = isSecondary
+          ? summary.secondaryPersona
+          : summary.persona;
+        const [line1, line2] = splitPersonaHeadline(activePersona.title);
         const longestWordLen = Math.max(
           ...[line1, line2]
             .filter((s): s is string => Boolean(s))
@@ -2385,30 +2407,41 @@ export function WrappedSlideshow({
             : longestWordLen >= 10
               ? 'text-[42px] sm:text-[46px]'
               : 'text-[52px] sm:text-[56px]';
-        const personaDots = [true, true, true, false, true, false];
+        const personaDots = isSecondary
+          ? [false, true, true, true, false, true]
+          : [true, true, true, false, true, false];
 
         return (
           <div
-            key={`persona-${slideRunKey}`}
+            key={`${currentSlide.id}-${slideRunKey}`}
             className={cn(
               'flex min-h-0 flex-1 flex-col justify-start px-6',
-              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+              compact ? 'gap-3.5 pb-4' : 'gap-6 pb-10',
             )}
             style={contentTopStyle}
           >
-            <p
-              className={cn(
-                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
-                compact ? 'text-[21px]' : 'text-2xl',
-              )}
-            >
-              After {summary.activeDays.toLocaleString('en-CA')}{' '}
-              {summary.activeDays === 1 ? 'day' : 'days'} on the move
-              {summary.longestStreak && summary.longestStreak.days > 1
-                ? ` and a ${summary.longestStreak.days}-day streak`
-                : ''}
-              , your {periodCopy.adjLabel} commuter persona is…
-            </p>
+            <div className="wrapped-beat-1 flex flex-col items-start gap-2">
+              <span className="font-display inline-flex items-center rounded-full border border-[#7A232B]/25 bg-[#7A232B]/10 px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-[#7A232B] uppercase">
+                {isSecondary ? 'Secondary Persona' : 'Primary Persona'}
+              </span>
+              <p
+                className={cn(
+                  'font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                  compact ? 'text-[20px]' : 'text-2xl',
+                )}
+              >
+                {isSecondary ? (
+                  'And based on what you rode to get there, your secondary persona is…'
+                ) : (
+                  <>
+                    Based on where you travelled over{' '}
+                    {summary.activeDays.toLocaleString('en-CA')}{' '}
+                    {summary.activeDays === 1 ? 'day' : 'days'}, your primary
+                    persona is…
+                  </>
+                )}
+              </p>
+            </div>
 
             <div className="wrapped-beat-2">
               <div
@@ -2442,7 +2475,11 @@ export function WrappedSlideshow({
               </div>
 
               <h1
-                id="wrapped-persona-title"
+                id={
+                  isSecondary
+                    ? 'wrapped-secondary-persona-title'
+                    : 'wrapped-persona-title'
+                }
                 className={cn(
                   'font-display leading-[0.94] font-black tracking-tight text-[#141415] uppercase',
                   headingSizeClass,
@@ -2493,7 +2530,7 @@ export function WrappedSlideshow({
                 compact ? 'text-[17px]' : 'text-xl',
               )}
             >
-              {summary.persona.summary}
+              {activePersona.summary}
             </p>
           </div>
         );
@@ -2668,7 +2705,9 @@ export function WrappedSlideshow({
                 </>
               ) : null}
               {topMode ? <>Top Mode: {topMode.label} · </> : null}
-              Persona: {summary.persona.title}.
+              {summary.persona.title === summary.secondaryPersona.title
+                ? `Persona: ${summary.persona.title}.`
+                : `Personas: ${summary.persona.title} · ${summary.secondaryPersona.title}.`}
             </p>
 
             <div

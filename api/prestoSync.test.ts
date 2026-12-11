@@ -3692,5 +3692,208 @@ describe('handleSyncRequest', () => {
       '504 KING',
     ]);
   });
+
+  it('isolates auth stop maps per serviceProviderId, matches signed usage amounts, and extracts regex route fields without false *Code matches', async () => {
+    const mobileToken = makeFakeJwt({
+      medias: [JSON.stringify({ mediaId: 'dpan-iso' })],
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          '<script>var SETTINGS = {"transId":"tx-iso","csrf":"csrf-iso","hosts":{"policy":"B2C_1A_MOBILE_SIGNINUP"}};</script>',
+          { status: 200 },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), { status: 200 });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: 'msauth://app?code=code-iso' },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: mobileToken }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: 'dpan-iso',
+                  fpan: '31240100001234009',
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              // 1. Overlapping numeric locationId 5001 across TTC (spId 11), MiWay (spId 6), GO (spId 1)
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T12:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2500,
+                serviceProviderId: 11,
+                deviceInfo: {
+                  deviceTopology: { locationId: 5001, vehicleId: 6201 },
+                },
+                declineCode: '05',
+                onlineCode: '99',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T13:00:00Z',
+                tripPrice: 340,
+                newEpurseBalance: 2160,
+                serviceProviderId: 6,
+                deviceInfo: { deviceTopology: { locationId: 5001 } },
+                tripRouteShortName: '26 BURNHAMTHORPE',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T14:00:00Z',
+                tripPrice: 550,
+                newEpurseBalance: 1610,
+                serviceProviderId: 1,
+                deviceInfo: { deviceTopology: { locationId: 5001 } },
+                transitLineLabel: '40 HAMILTON/RICHMOND HILL',
+              },
+              // 2. Generic TTC location matched >60s away by signed negative amount (-330 vs 330)
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T16:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1280,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 0 } },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getUsages')) {
+        return new Response(
+          JSON.stringify({
+            usages: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T16:02:00Z',
+                amount: -330,
+                serviceProviderId: 11,
+                locationName: 'KIPLING AVE AT DIXON RD',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://api-prod.prestoprod.net/atsnewcustomer/v3/domain/queryDomainValues') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          queryKey?: string;
+        };
+        if (body.queryKey === 'STOPS_1') {
+          return new Response(
+            JSON.stringify({
+              domainValues: [
+                {
+                  domainValueId: 5001,
+                  value: 5001,
+                  enLabel: 'SQUARE ONE GO',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
+      }
+      if (url === 'https://atscustomerciam.prestoprod.net/v3/domain/queryDomainValues') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          queryKey?: string;
+        };
+        if (body.queryKey === 'STOPS_11') {
+          return new Response(
+            JSON.stringify({
+              domainValues: [
+                {
+                  domainValueId: 5001,
+                  value: 5001,
+                  enLabel: 'KEELE ST AT FINCH AVE W',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (body.queryKey === 'STOPS_6') {
+          return new Response(
+            JSON.stringify({
+              domainValues: [
+                {
+                  domainValueId: 5001,
+                  value: 5001,
+                  enLabel: 'BURNHAMTHORPE RD AT HURONTARIO ST',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
+      }
+      if (url.includes('/domain/')) {
+        return new Response(JSON.stringify({ domainValues: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ usages: [], transactions: [] }), {
+        status: 200,
+      });
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'rider@example.com',
+        password: 'password123',
+      }),
+      mockFetch,
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{
+        agency: string;
+        location: string;
+        route: string | null;
+      }>;
+    };
+
+    // Normalized events sorted newest-first
+    expect(data.events.map((e) => [e.agency, e.location, e.route])).toEqual([
+      ['Toronto Transit Commission', 'KIPLING AVE AT DIXON RD', null],
+      ['GO Transit', 'SQUARE ONE GO', '40 HAMILTON/RICHMOND HILL'],
+      ['MiWay', 'BURNHAMTHORPE RD AT HURONTARIO ST', '26 BURNHAMTHORPE'],
+      ['Toronto Transit Commission', 'KEELE ST AT FINCH AVE W', null],
+    ]);
+  });
 });
 

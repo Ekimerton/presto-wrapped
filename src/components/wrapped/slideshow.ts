@@ -80,7 +80,7 @@ export const WRAPPED_SECTION_THEMES: Record<
     id: 'persona',
     accentColor: '#7A232B',
     secondaryColor: '#B5D36A',
-    flairTitle: 'YOUR PERSONA',
+    flairTitle: 'YOUR PERSONAS',
   },
 };
 
@@ -104,6 +104,7 @@ export type WrappedSlideId =
   | 'months'
   | 'flair-persona'
   | 'persona'
+  | 'persona-secondary'
   | 'finale';
 
 export interface WrappedSlideMeta {
@@ -214,7 +215,7 @@ export function getSlideTextRevealCueDelaysMs(
     return [beat1Ms, beat2Ms, beat3Ms, beat4Ms];
   }
 
-  if (slide.id === 'persona') {
+  if (slide.id === 'persona' || slide.id === 'persona-secondary') {
     const line1Ms = Math.max(
       0,
       Math.round(
@@ -336,7 +337,8 @@ export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] 
   );
 
   const hasSubway = summary.topSubwayStations.length > 0;
-  const hasBus = summary.topBusRoutes.length > 0;
+  const hasBus =
+    summary.topBusRoutes.length > 0 || summary.topBusStops.length > 0;
   const hasStreetcar = summary.topStreetcarRoutes.length > 0;
 
   if (hasSubway || hasBus || hasStreetcar) {
@@ -365,7 +367,7 @@ export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] 
           'bus',
           'stations',
           'Surface Transit',
-          'Top Bus Routes',
+          summary.topBusRoutes.length > 0 ? 'Top Bus Routes' : 'Top Bus Stops',
         ),
       );
     }
@@ -414,14 +416,20 @@ export function buildWrappedSlides(summary: WrappedSummary): WrappedSlideMeta[] 
       'flair-persona',
       'persona',
       'Now Arriving At',
-      'Your Persona',
+      'Your Personas',
       true,
     ),
     makeSlideMeta(
       'persona',
       'persona',
-      'Transit Style & Streaks',
-      'Commuter Persona',
+      'Where You Commuted',
+      'Primary Persona',
+    ),
+    makeSlideMeta(
+      'persona-secondary',
+      'persona',
+      'What You Rode',
+      'Secondary Persona',
     ),
     makeSlideMeta('finale', 'persona', 'PRESTO Wrapped Summary', 'Year Summary'),
   );

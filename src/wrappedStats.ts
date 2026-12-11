@@ -15,6 +15,8 @@ import {
   formatMinutesOfDay,
   getEasternDateParts,
 } from './lib/easternTime.ts';
+import { getRegionalBusRouteCandidates } from './regionalBusLookup.ts';
+import { TTC_ROUTE_NAMES } from './ttcRouteData.ts';
 import {
   expandBareTtcRouteCode,
   getTtcRouteCandidates,
@@ -111,6 +113,7 @@ export interface WrappedSummary {
   estimatedTransferSavingsCents: number;
   uniqueStopsCount: number;
   persona: CommuterPersona;
+  secondaryPersona: CommuterPersona;
   modeBreakdown: ModeBreakdownItem[];
   topSubwayStations: RankedStatItem[];
   mostRiddenSubwayLine: RankedStatItem | null;
@@ -326,13 +329,29 @@ function stripLeadingRoutePrefix(text: string): string {
 
 const RAW_ROUTE_KEY_RE =
   /(?:^|\.)(?:routename|routedescription|routedesc|routeshortname|routelongname|routelabel|routetitle|routenumber|routecode|routeno|routenbr|linename|serviceroute|transitroute|busroute|triproute|devicetopology\.route(?:name|number)?)$/i;
+const LEADING_AGENCY_DASH_RE =
+  /^(?:toronto transit(?:\s+commission)?|ttc|miway|mississauga transit|yrt\/?viva|yrt|york region transit|viva|go(?:\s+transit|\s+bus|\s+rail)?|brampton(?:\s+transit)?|durham region transit|drt|hsr|hamilton street railway|oakville transit|burlington transit|oc transpo)\s*[-–—:|]\s*/i;
+const LEADING_AGENCY_SPACE_BEFORE_ROUTE_RE =
+  /^(?:toronto transit(?:\s+commission)?|ttc|miway|mississauga transit|yrt\/?viva|yrt|york region transit|brampton(?:\s+transit)?|durham region transit|drt|hsr|hamilton street railway|oakville transit|burlington transit|oc transpo)\s+(?=\d{1,3}[A-Z]?\b)/i;
 const LEADING_DASH_ROUTE_RE =
-  /^(\d{1,3}[A-Z]?(?:\s+[A-Z0-9.'&/]+)+)\s+-\s+.+$/i;
-const EXPLICIT_ROUTE_OR_BUS_PREFIX_RE = /\b(?:route|bus)\s+(\d{1,3}[A-Z]?)\b/i;
+  /^(\d{1,3}[A-Z]?(?:\s+[A-Z0-9.'&/]+)+)\s+[-–—]\s+.+$/i;
+const CODE_DASH_NAME_RE =
+  /^(\d{1,3}[A-Z]?)\s*[-–—]\s+([A-Z][A-Z0-9\s.'’&/-]+)$/i;
+const EXPLICIT_ROUTE_OR_BUS_PREFIX_RE = /\b(?:route|bus|rte)\s*#?\s*(\d{1,3}[A-Z]?)\b/i;
 const EXPLICIT_STREETCAR_NAME_RE =
   /^((?:501|502|503|504|505|506|507|508|509|510|511|512|514|301|303|304|305|306|310|312)[A-Z]?\s+(?:Queen|King|Carlton|Dundas|Spadina|Bathurst|St\.?\s*Clair|Harbourfront|Kingston(?:\s+Rd)?|College|Lake\s*Shore|Long\s+Branch|Downtowner|Cherry))\b/i;
 const REGIONAL_BRT_LINE_RE =
   /\b(Viva\s+(?:Blue|Orange|Purple|Yellow|Pink|Green|Silver)|Z[üu]m\s+\d{1,3}[A-Z]?(?:\s+[A-Za-z]+)?)\b/i;
+const STANDALONE_ROUTE_RE =
+  /^(\d{1,3})([A-Z])?\s+([A-Za-z][A-Za-z0-9\s.'’/-]{1,40})$/;
+const STOP_CONNECTOR_NOISE_RE =
+  /(?:@|→|\b(?:at|opp\.?|opposite|near|north\s+of|south\s+of|east\s+of|west\s+of)\b|stop\s*#)/i;
+const ADDRESS_SUFFIX_RE =
+  /\b(?:ST|STREET|AVE|AVENUE|RD|ROAD|BLVD|BOULEVARD|DR|DRIVE|CRT|COURT|CT|PL|PLACE|WAY|CRES|CRESCENT|CIR|CIRCLE|TRL|TRAIL|PKWY|PKY|PARKWAY|LN|LANE|TERR|TERRACE|SQ|SQUARE|GATE|GDNS|GARDENS|MEWS|VW|VIEW|HTS|HEIGHTS|GDN)(?:\s+[NSEW])?$/i;
+const ROUTE_KEYWORD_RE =
+  /\b(?:EXPRESS|LOCAL|SHUTTLE|RAPID|BRT|LINE|ROUTE|REPLACEMENT|BUS|NIGHT|ROCKET|BRANCH|LOOP)\b/i;
+const NON_ROUTE_FACILITY_RE =
+  /\b(?:STATION|TERMINAL|GO|PLAZA|MALL|CENTRE|CENTER|HOSPITAL|CAMPUS|COLLEGE|UNIVERSITY|BUILDING|TOWER|UNIT|SUITE)\b/i;
 
 function normalizeExtractedRoute(raw: string, agency: string): string {
   const clean = raw.trim();
@@ -346,25 +365,92 @@ function extractRouteLabelFromText(
   const clean = (text ?? '').trim();
   if (!clean) return null;
 
-  const dashMatch = LEADING_DASH_ROUTE_RE.exec(clean);
+  const brtMatchClean = REGIONAL_BRT_LINE_RE.exec(clean);
+  if (brtMatchClean) {
+    return brtMatchClean[1].trim();
+  }
+
+  let candidate = clean.replace(LEADING_AGENCY_DASH_RE, '').trim();
+  candidate = candidate.replace(LEADING_AGENCY_SPACE_BEFORE_ROUTE_RE, '').trim();
+  if (!candidate) candidate = clean;
+
+  const codeDashMatch = CODE_DASH_NAME_RE.exec(candidate);
+  if (codeDashMatch) {
+    const code = codeDashMatch[1].toUpperCase();
+    const baseNum = code.replace(/[A-Z]+$/, '');
+    const rhs = codeDashMatch[2].trim();
+    if (isTtcAgency(agency) && baseNum in TTC_ROUTE_NAMES) {
+      return expandBareTtcRouteCode(code);
+    }
+    if (
+      STOP_CONNECTOR_NOISE_RE.test(rhs) ||
+      /\b(?:station|terminal|loop)\b/i.test(rhs) ||
+      ADDRESS_SUFFIX_RE.test(rhs.toUpperCase().replace(/\./g, ''))
+    ) {
+      return `Route ${code}`;
+    }
+    return `${code} ${rhs}`;
+  }
+
+  const dashMatch = LEADING_DASH_ROUTE_RE.exec(candidate);
   if (dashMatch) {
     return normalizeExtractedRoute(dashMatch[1], agency);
   }
 
-  const routeBusMatch = EXPLICIT_ROUTE_OR_BUS_PREFIX_RE.exec(clean);
+  const routeBusMatch = EXPLICIT_ROUTE_OR_BUS_PREFIX_RE.exec(candidate);
   if (routeBusMatch) {
     const code = routeBusMatch[1].toUpperCase();
     return isTtcAgency(agency) ? expandBareTtcRouteCode(code) : `Route ${code}`;
   }
 
-  const scNameMatch = EXPLICIT_STREETCAR_NAME_RE.exec(clean);
+  const scNameMatch = EXPLICIT_STREETCAR_NAME_RE.exec(candidate);
   if (scNameMatch) {
     return scNameMatch[1].trim();
   }
 
-  const brtMatch = REGIONAL_BRT_LINE_RE.exec(clean);
+  const brtMatch = REGIONAL_BRT_LINE_RE.exec(candidate);
   if (brtMatch) {
     return brtMatch[1].trim();
+  }
+
+  if (!STOP_CONNECTOR_NOISE_RE.test(candidate) && !candidate.includes('&')) {
+    const standalone = STANDALONE_ROUTE_RE.exec(candidate);
+    if (standalone) {
+      const baseNum = standalone[1];
+      const fullCode = `${baseNum}${(standalone[2] ?? '').toUpperCase()}`;
+      const rest = standalone[3].trim();
+      const restNorm = rest
+        .toUpperCase()
+        .replace(/\./g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (isTtcAgency(agency)) {
+        const knownName = TTC_ROUTE_NAMES[baseNum]?.toUpperCase();
+        if (knownName) {
+          const matchesKnown =
+            restNorm === knownName ||
+            (restNorm.startsWith(`${knownName} `) &&
+              (!ADDRESS_SUFFIX_RE.test(restNorm) ||
+                ROUTE_KEYWORD_RE.test(restNorm))) ||
+            (knownName.startsWith(`${restNorm} `) &&
+              !ADDRESS_SUFFIX_RE.test(restNorm));
+          if (matchesKnown) {
+            return expandBareTtcRouteCode(fullCode);
+          }
+        }
+      } else {
+        const hasKeyword = ROUTE_KEYWORD_RE.test(restNorm);
+        const hasAddrSuffix = ADDRESS_SUFFIX_RE.test(restNorm);
+        if (
+          (!hasAddrSuffix || hasKeyword) &&
+          !NON_ROUTE_FACILITY_RE.test(restNorm) &&
+          restNorm.split(/\s+/).length <= 4
+        ) {
+          return `${fullCode} ${rest}`;
+        }
+      }
+    }
   }
 
   return null;
@@ -531,8 +617,7 @@ function isTtcBusVehicle(id: number | null): boolean {
     id !== null &&
     ((id >= 1000 && id <= 1999) ||
       (id >= 3000 && id <= 3999) ||
-      (id >= 6000 && id <= 6199) ||
-      (id >= 6600 && id <= 9999))
+      (id >= 6000 && id <= 9999))
   );
 }
 
@@ -1055,12 +1140,11 @@ function pickTopDayZone(counts: Map<GtaZoneId, number>): {
   return best;
 }
 
-function buildPersona(params: {
+function buildPrimaryPersona(params: {
   totalTrips: number;
   totalTaps: number;
   activeDays: number;
   topAgencies: RankedStatItem[];
-  modeTotals: Record<TransitModeId, { taps: number; spentCents: number }>;
   totalRouteRides: number;
   distinctRoutes: number;
   top2RouteShare: number;
@@ -1068,6 +1152,7 @@ function buildPersona(params: {
   locatedGtaTrips: number;
   withinDowntownTrips: number;
   outsideDowntownTrips: number;
+  gtaZoneTripCounts: Map<GtaZoneId, number>;
   locatedWeekdays: number;
   suburbCommuteDays: number;
   suburbZoneCounts: Map<GtaZoneId, number>;
@@ -1077,17 +1162,12 @@ function buildPersona(params: {
   crossTownCorridorCounts: Map<string, number>;
   totalWeekdayTaps: number;
   campusHubStats: Map<string, { days: number; weekdayTaps: number }>;
-  freeTransferCount: number;
-  nightTaps: number;
-  weekendTrips: number;
-  earlyMorningTaps: number;
 }): CommuterPersona {
   const {
     totalTrips,
     totalTaps,
     activeDays,
     topAgencies,
-    modeTotals,
     totalRouteRides,
     distinctRoutes,
     top2RouteShare,
@@ -1095,6 +1175,7 @@ function buildPersona(params: {
     locatedGtaTrips,
     withinDowntownTrips,
     outsideDowntownTrips,
+    gtaZoneTripCounts,
     locatedWeekdays,
     suburbCommuteDays,
     suburbZoneCounts,
@@ -1104,10 +1185,6 @@ function buildPersona(params: {
     crossTownCorridorCounts,
     totalWeekdayTaps,
     campusHubStats,
-    freeTransferCount,
-    nightTaps,
-    weekendTrips,
-    earlyMorningTaps,
   } = params;
 
   if (totalTaps === 0) {
@@ -1166,49 +1243,6 @@ function buildPersona(params: {
       title: 'Campus Commuter',
       summary: `${pct}% of your weekday rides centered around ${topCampus.name}.`,
     };
-  }
-
-  const classifiedModeTaps =
-    modeTotals.subway.taps +
-    modeTotals.bus.taps +
-    modeTotals.streetcar.taps +
-    modeTotals['go-train'].taps +
-    modeTotals['up-express'].taps;
-
-  if (classifiedModeTaps >= 5) {
-    const subwayShare = modeTotals.subway.taps / classifiedModeTaps;
-    if (subwayShare > 0.8) {
-      return {
-        title: 'Subway Surfer',
-        summary: `${Math.round(subwayShare * 100)}% of your transit rides were on the subway.`,
-      };
-    }
-
-    const streetcarShare = modeTotals.streetcar.taps / classifiedModeTaps;
-    if (streetcarShare > 0.8) {
-      return {
-        title: 'Streetcar Savant',
-        summary: `${Math.round(streetcarShare * 100)}% of your transit rides were on streetcars.`,
-      };
-    }
-
-    const busShare = modeTotals.bus.taps / classifiedModeTaps;
-    if (busShare > 0.8) {
-      return {
-        title: 'Bus Buddy',
-        summary: `${Math.round(busShare * 100)}% of your transit rides were on buses.`,
-      };
-    }
-
-    const railShare =
-      (modeTotals['go-train'].taps + modeTotals['up-express'].taps) /
-      classifiedModeTaps;
-    if (railShare > 0.8) {
-      return {
-        title: 'Train Tripper',
-        summary: `${Math.round(railShare * 100)}% of your transit rides were on GO and UP Express.`,
-      };
-    }
   }
 
   if (
@@ -1281,6 +1315,143 @@ function buildPersona(params: {
     };
   }
 
+  if (isGtaRider && gtaZoneTripCounts.size >= 2) {
+    const sortedZones = [...gtaZoneTripCounts.entries()].sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+    );
+    if (sortedZones.length >= 3 && sortedZones[2][1] >= 2) {
+      return {
+        title: 'City Hopper',
+        summary: `Your rides spanned ${ZONE_DISPLAY_NAMES[sortedZones[0][0]]}, ${ZONE_DISPLAY_NAMES[sortedZones[1][0]]}, and ${ZONE_DISPLAY_NAMES[sortedZones[2][0]]}.`,
+      };
+    }
+    return {
+      title: 'City Hopper',
+      summary: `Your rides bridged ${ZONE_DISPLAY_NAMES[sortedZones[0][0]]} and ${ZONE_DISPLAY_NAMES[sortedZones[1][0]]}.`,
+    };
+  }
+
+  if (isGtaRider && gtaZoneTripCounts.size === 1) {
+    const onlyZone = [...gtaZoneTripCounts.keys()][0];
+    return {
+      title: 'City Hopper',
+      summary: `Most of your rides stayed around ${ZONE_DISPLAY_NAMES[onlyZone]}.`,
+    };
+  }
+
+  return {
+    title: 'City Hopper',
+    summary: `Steady everyday riding anchored by ${topAgencies[0]?.label || 'PRESTO transit'}.`,
+  };
+}
+
+function buildSecondaryPersona(params: {
+  totalTrips: number;
+  totalTaps: number;
+  topAgencies: RankedStatItem[];
+  modeTotals: Record<TransitModeId, { taps: number; spentCents: number }>;
+  freeTransferCount: number;
+  nightTaps: number;
+  weekendTrips: number;
+  earlyMorningTaps: number;
+}): CommuterPersona {
+  const {
+    totalTrips,
+    totalTaps,
+    topAgencies,
+    modeTotals,
+    freeTransferCount,
+    nightTaps,
+    weekendTrips,
+    earlyMorningTaps,
+  } = params;
+
+  if (totalTaps === 0) {
+    return {
+      title: 'Ready to Ride',
+      summary: 'No transit taps recorded in this window yet.',
+    };
+  }
+
+  const railTaps = modeTotals['go-train'].taps + modeTotals['up-express'].taps;
+  const classifiedModeTaps =
+    modeTotals.subway.taps +
+    modeTotals.bus.taps +
+    modeTotals.streetcar.taps +
+    railTaps;
+
+  const modeFamilies = [
+    {
+      taps: modeTotals.subway.taps,
+      dominantTitle: 'Subway Surfer',
+      regularTitle: 'Subway Regular',
+      noun: 'the subway',
+      short: 'subway',
+    },
+    {
+      taps: modeTotals.streetcar.taps,
+      dominantTitle: 'Streetcar Savant',
+      regularTitle: 'Streetcar Regular',
+      noun: 'streetcars',
+      short: 'streetcar',
+    },
+    {
+      taps: modeTotals.bus.taps,
+      dominantTitle: 'Bus Buddy',
+      regularTitle: 'Bus Regular',
+      noun: 'buses',
+      short: 'bus',
+    },
+    {
+      taps: railTaps,
+      dominantTitle: 'Train Tripper',
+      regularTitle: 'Rail Regular',
+      noun: 'GO and UP Express',
+      short: 'GO and UP Express',
+    },
+  ].sort((a, b) => b.taps - a.taps);
+
+  if (classifiedModeTaps >= 5) {
+    const top = modeFamilies[0];
+    const second = modeFamilies[1];
+    const topShare = top.taps / classifiedModeTaps;
+    const topPct = Math.round(topShare * 100);
+
+    if (topShare > 0.8) {
+      return {
+        title: top.dominantTitle,
+        summary: `${topPct}% of your transit rides were on ${top.noun}.`,
+      };
+    }
+
+    if (topShare >= 0.5) {
+      if (second && second.taps > 0) {
+        const secondPct = Math.round((second.taps / classifiedModeTaps) * 100);
+        return {
+          title: top.regularTitle,
+          summary: `${topPct}% of your rides were on ${top.noun}, with ${secondPct}% on ${second.noun}.`,
+        };
+      }
+      return {
+        title: top.regularTitle,
+        summary: `${topPct}% of your transit rides were on ${top.noun}.`,
+      };
+    }
+
+    const mixParts = modeFamilies
+      .filter((m) => m.taps > 0)
+      .slice(0, 3)
+      .map((m) => `${Math.round((m.taps / classifiedModeTaps) * 100)}% ${m.short}`);
+    const mixSummary =
+      mixParts.length >= 3
+        ? `${mixParts.slice(0, -1).join(', ')}, and ${mixParts[mixParts.length - 1]}`
+        : mixParts.join(' and ');
+    return {
+      title: 'Mode Hopper',
+      summary: `You mixed it up across ${mixSummary}.`,
+    };
+  }
+
   if (nightTaps / totalTaps >= 0.25) {
     return {
       title: 'Night Owl Rider',
@@ -1309,8 +1480,17 @@ function buildPersona(params: {
     };
   }
 
+  if (classifiedModeTaps > 0) {
+    const top = modeFamilies[0];
+    const topPct = Math.round((top.taps / classifiedModeTaps) * 100);
+    return {
+      title: top.regularTitle,
+      summary: `${topPct}% of your transit rides were on ${top.noun}.`,
+    };
+  }
+
   return {
-    title: 'City Hopper',
+    title: 'Everyday Rider',
     summary: `Steady everyday riding anchored by ${topAgencies[0]?.label || 'PRESTO transit'}.`,
   };
 }
@@ -1571,7 +1751,31 @@ export function computeWrappedSummary(
         pushResolvedRoute(mode, ev.agency, routeLabel, spent);
         recordHighConfidenceRoute(mode, ev.agency, dayKey, routeLabel);
       } else if (isTtcAgency(ev.agency) && stopLabel) {
-        const candidates = getTtcRouteCandidates(stopLabel, mode);
+        const isNightHour = eastern ? eastern.hour < 6 : undefined;
+        const candidates = getTtcRouteCandidates(stopLabel, mode, {
+          isNightHour,
+        });
+        if (candidates.routes.length === 1) {
+          tapResolvedRoute = candidates.routes[0];
+          pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
+          recordHighConfidenceRoute(
+            mode,
+            ev.agency,
+            dayKey,
+            candidates.routes[0],
+          );
+        } else if (candidates.routes.length > 1) {
+          pendingAmbiguousRoutes.push({
+            mode,
+            agency: ev.agency,
+            spentCents: spent,
+            dayKey,
+            routes: candidates.routes,
+            allowDefaultFallback: candidates.allowDefaultFallback,
+          });
+        }
+      } else if (mode === 'bus' && !isTtcAgency(ev.agency) && stopLabel) {
+        const candidates = getRegionalBusRouteCandidates(ev.agency, stopLabel);
         if (candidates.routes.length === 1) {
           tapResolvedRoute = candidates.routes[0];
           pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
@@ -2186,6 +2390,7 @@ export function computeWrappedSummary(
   let locatedGtaTrips = 0;
   let withinDowntownTrips = 0;
   let outsideDowntownTrips = 0;
+  const gtaZoneTripCounts = new Map<GtaZoneId, number>();
 
   for (const t of trips) {
     let onZone: GtaZoneId | null = null;
@@ -2236,6 +2441,9 @@ export function computeWrappedSummary(
         ottawaTrips += 1;
       } else if (ends.every(isGtaZone)) {
         locatedGtaTrips += 1;
+        for (const z of new Set(ends)) {
+          gtaZoneTripCounts.set(z, (gtaZoneTripCounts.get(z) ?? 0) + 1);
+        }
         if (ends.every(isDowntownZone)) {
           withinDowntownTrips += 1;
         } else if (ends.every((z) => !isDowntownZone(z))) {
@@ -2346,12 +2554,11 @@ export function computeWrappedSummary(
     });
   }
 
-  const persona = buildPersona({
+  const primaryParams = {
     totalTrips,
     totalTaps,
     activeDays,
     topAgencies,
-    modeTotals,
     totalRouteRides,
     distinctRoutes,
     top2RouteShare,
@@ -2359,6 +2566,7 @@ export function computeWrappedSummary(
     locatedGtaTrips,
     withinDowntownTrips,
     outsideDowntownTrips,
+    gtaZoneTripCounts,
     locatedWeekdays,
     suburbCommuteDays,
     suburbZoneCounts,
@@ -2368,6 +2576,14 @@ export function computeWrappedSummary(
     crossTownCorridorCounts,
     totalWeekdayTaps,
     campusHubStats,
+  };
+
+  const persona = buildPrimaryPersona(primaryParams);
+  const secondaryPersona = buildSecondaryPersona({
+    totalTrips,
+    totalTaps,
+    topAgencies,
+    modeTotals,
     freeTransferCount,
     nightTaps: lateTaps,
     weekendTrips,
@@ -2391,6 +2607,7 @@ export function computeWrappedSummary(
     estimatedTransferSavingsCents,
     uniqueStopsCount,
     persona,
+    secondaryPersona,
     modeBreakdown,
     topSubwayStations,
     mostRiddenSubwayLine,

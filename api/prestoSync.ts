@@ -1315,7 +1315,22 @@ function normalizeEventWithHints(
       'line.name',
       'line.enLabel',
       'route',
-    ]) || null;
+    ]) ||
+    (() => {
+      for (const f of routeFields) {
+        const normalizedPath = f.path.replace(/\[\d+\]/g, '').toLowerCase();
+        if (
+          /(?:^|\.)(?:(?:bus|trip|service|transit|rail|subway)?(?:route|line))(?:name|desc|description|label|title|shortname|longname|short|long|number|num|nbr|no|code)$/i.test(
+            normalizedPath,
+          ) &&
+          !looksLikeTimestampOrBool(f.value)
+        ) {
+          return f.value;
+        }
+      }
+      return '';
+    })() ||
+    null;
 
   let tapOnLocation: string | null = tapOnExtracted || null;
   let tapOffLocation: string | null = tapOffExtracted || null;
@@ -1361,7 +1376,7 @@ function normalizeEventWithHints(
         (category === 'load' ? 'PRESTO Load' : agency);
 
   const PRIORITY_RAW_DETAIL_RE =
-    /(?:^|\.)(?:locationid|stopid|stationid|vehicleid|vehiclenumber|serviceproviderid|mode|transitmode|modeid|vehiclemode|transportmode|modename|modedescription|servicemode|routetype|routetypename|vehicletype|devicetype|routeid|routename|locationname|stopname|stationname|transactiontype|taptype|direction|entryexitindicator|devicetopology\.[^.]+)$/i;
+    /(?:^|\.)(?:locationid|stopid|stationid|vehicleid|vehiclenumber|serviceproviderid|mode|transitmode|modeid|vehiclemode|transportmode|modename|modedescription|servicemode|routetype|routetypename|vehicletype|devicetype|routeid|routename|routenumber|routeno|routecode|routeshortname|routelongname|routedescription|linename|locationname|stopname|stationname|transactiontype|taptype|direction|entryexitindicator|devicetopology\.[^.]+)$/i;
 
   const rawDetails: Record<string, string> = {};
   for (const field of fields) {
@@ -3273,7 +3288,7 @@ async function runSyncCore(params: {
               const sameAmount =
                 ev.amountCents !== null &&
                 u.amountCents !== null &&
-                ev.amountCents === u.amountCents;
+                Math.abs(ev.amountCents) === Math.abs(u.amountCents);
               if (diff > 60_000 && (!sameRealAgency || !sameAmount)) {
                 continue;
               }
@@ -3288,7 +3303,7 @@ async function runSyncCore(params: {
               if (
                 ev.amountCents !== null &&
                 u.amountCents !== null &&
-                ev.amountCents !== u.amountCents
+                Math.abs(ev.amountCents) !== Math.abs(u.amountCents)
               ) {
                 score += 10_000;
               }
@@ -3919,23 +3934,46 @@ async function runSyncCore(params: {
         needUp ? loadUpPublic() : Promise.resolve(new Map<number, string>()),
       ]);
 
-      const applyStopMaps = (authStops: Map<number, string>) => {
+      const applyStopMaps = (
+        authStopsAny: Map<number, string>,
+        authStopsBySp: Map<number, Map<number, string>>,
+      ) => {
         cardBundles = cardBundles.map((b) => {
           const ev = b.event;
+          const spId =
+            b.serviceProviderId ??
+            AGENCY_NAME_TO_PROVIDER_ID[ev.agency.trim().toLowerCase()] ??
+            null;
+          const spAuthMap = spId !== null ? authStopsBySp.get(spId) : undefined;
           const resolveId = (stopId: number | null): string | null => {
             if (stopId === null) return null;
             if (ev.agency === 'UP Express') {
               return (
                 upStops.get(stopId) ??
+                spAuthMap?.get(stopId) ??
+                authStopsAny.get(stopId) ??
                 goStops.get(stopId) ??
-                authStops.get(stopId) ??
                 null
               );
             }
+            if (ev.agency === 'GO Transit') {
+              return (
+                goStops.get(stopId) ??
+                spAuthMap?.get(stopId) ??
+                authStopsAny.get(stopId) ??
+                upStops.get(stopId) ??
+                null
+              );
+            }
+            if (spId !== null) {
+              return (
+                spAuthMap?.get(stopId) ?? authStopsAny.get(stopId) ?? null
+              );
+            }
             return (
+              authStopsAny.get(stopId) ??
               goStops.get(stopId) ??
               upStops.get(stopId) ??
-              authStops.get(stopId) ??
               null
             );
           };
@@ -3977,7 +4015,9 @@ async function runSyncCore(params: {
         });
       };
 
-      applyStopMaps(new Map());
+      const authStopsBySp = new Map<number, Map<number, string>>();
+      const authStopsAny = new Map<number, string>();
+      applyStopMaps(authStopsAny, authStopsBySp);
 
       const collectUnresolvedBundlesAndIds = () => {
         const missingBundles: NormalizedEventBundle[] = [];
@@ -4007,7 +4047,6 @@ async function runSyncCore(params: {
         return { missingBundles, ids: Array.from(idSet) };
       };
 
-      const authStops = new Map<number, string>();
       const { missingBundles, ids: initialUnresolvedIds } =
         collectUnresolvedBundlesAndIds();
 
@@ -4019,13 +4058,21 @@ async function runSyncCore(params: {
         const agencyIds = Array.from(
           new Set(
             missingBundles
-              .map((b) => b.serviceProviderId)
+              .map(
+                (b) =>
+                  b.serviceProviderId ??
+                  AGENCY_NAME_TO_PROVIDER_ID[
+                    b.event.agency.trim().toLowerCase()
+                  ] ??
+                  null,
+              )
               .filter(
                 (spId): spId is number =>
                   spId !== null && spId > 0 && spId !== 15,
               ),
           ),
         );
+        let loadedAnySpStops = false;
         for (const spId of agencyIds) {
           if (Date.now() - syncStartedAt >= SYNC_TIME_BUDGET_MS - 1500) break;
           const { map, diagnostics: qDiags } = await loadAuthStopQueryMap(
@@ -4034,13 +4081,19 @@ async function runSyncCore(params: {
           );
           diagnostics.push(...qDiags);
           if (map.size > 0) {
-            for (const [k, v] of map.entries()) {
-              authStops.set(k, v);
+            let spMap = authStopsBySp.get(spId);
+            if (!spMap) {
+              spMap = new Map<number, string>();
+              authStopsBySp.set(spId, spMap);
             }
+            for (const [k, v] of map.entries()) {
+              spMap.set(k, v);
+            }
+            loadedAnySpStops = true;
           }
         }
-        if (authStops.size > 0) {
-          applyStopMaps(authStops);
+        if (loadedAnySpStops) {
+          applyStopMaps(authStopsAny, authStopsBySp);
         }
       }
 
@@ -4085,11 +4138,11 @@ async function runSyncCore(params: {
         for (const attempt of authDomainAttempts) {
           if (Date.now() - syncStartedAt >= SYNC_TIME_BUDGET_MS - 1500) break;
           const pendingIds = stillUnresolvedIds.filter(
-            (id) => !authStops.has(id),
+            (id) => !authStopsAny.has(id),
           );
           if (pendingIds.length === 0) break;
 
-          const maxChunks = 6;
+          const maxChunks = 20;
           for (
             let offset = 0;
             offset < pendingIds.length && offset < maxChunks * 50;
@@ -4108,14 +4161,14 @@ async function runSyncCore(params: {
             diagnostics.push(diagnostic);
             if (map.size > 0) {
               for (const [k, v] of map.entries()) {
-                authStops.set(k, v);
+                authStopsAny.set(k, v);
               }
-              applyStopMaps(authStops);
+              applyStopMaps(authStopsAny, authStopsBySp);
             } else if (!/:\s*2\d\d\b/.test(diagnostic)) {
               break;
             }
           }
-          if (stillUnresolvedIds.every((id) => authStops.has(id))) {
+          if (stillUnresolvedIds.every((id) => authStopsAny.has(id))) {
             break;
           }
         }

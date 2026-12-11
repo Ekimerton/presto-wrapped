@@ -1591,6 +1591,7 @@ describe('wrappedStats', () => {
     expect(goSuburb.persona.title).toBe('Suburb Commuter');
     expect(goSuburb.persona.summary).toContain('Mississauga');
     expect(goSuburb.persona.summary).toContain('downtown Toronto');
+    expect(goSuburb.secondaryPersona.title).toBe('Train Tripper');
 
     // 1b. Suburb Commuter (MiWay tap-on morning + TTC Union tap-on evening)
     const miwaySuburb = computeWrappedSummary(
@@ -1695,11 +1696,12 @@ describe('wrappedStats', () => {
     );
     expect(crossTown.persona.title).toBe('Cross-Town Commuter');
     expect(crossTown.persona.summary).toContain('Scarborough and downtown Toronto');
+    expect(crossTown.secondaryPersona.title).toBe('Mode Hopper');
   });
 
-  it('detects mode >80% personas (Subway Surfer, Streetcar Savant, Bus Buddy, Train Tripper)', () => {
+  it('detects mode >80% secondary personas (Subway Surfer, Streetcar Savant, Bus Buddy, Train Tripper)', () => {
     const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
-    // Weekend dates in Jun/Jul 2026 so commute personas do not mask mode personas
+    // Weekend dates in Jun/Jul 2026
     const days = [6, 7, 13, 14, 20, 21, 27, 28, 4, 5];
 
     const subwaySurfer = computeWrappedSummary(
@@ -1721,10 +1723,11 @@ describe('wrappedStats', () => {
       'year:2026',
       refNow,
     );
-    expect(subwaySurfer.persona.title).toBe('Subway Surfer');
-    expect(subwaySurfer.persona.summary).toBe(
+    expect(subwaySurfer.secondaryPersona.title).toBe('Subway Surfer');
+    expect(subwaySurfer.secondaryPersona.summary).toBe(
       '90% of your transit rides were on the subway.',
     );
+    expect(subwaySurfer.persona.title).toBe('Plain Jane');
 
     const streetcarSavant = computeWrappedSummary(
       [
@@ -1746,7 +1749,10 @@ describe('wrappedStats', () => {
       'year:2026',
       refNow,
     );
-    expect(streetcarSavant.persona.title).toBe('Streetcar Savant');
+    expect(streetcarSavant.secondaryPersona.title).toBe('Streetcar Savant');
+    expect(streetcarSavant.secondaryPersona.summary).toBe(
+      '90% of your transit rides were on streetcars.',
+    );
 
     const busBuddy = computeWrappedSummary(
       [
@@ -1767,7 +1773,10 @@ describe('wrappedStats', () => {
       'year:2026',
       refNow,
     );
-    expect(busBuddy.persona.title).toBe('Bus Buddy');
+    expect(busBuddy.secondaryPersona.title).toBe('Bus Buddy');
+    expect(busBuddy.secondaryPersona.summary).toBe(
+      '90% of your transit rides were on buses.',
+    );
 
     const trainTripper = computeWrappedSummary(
       days.slice(0, 6).flatMap((d, i) => [
@@ -1794,7 +1803,10 @@ describe('wrappedStats', () => {
       'year:2026',
       refNow,
     );
-    expect(trainTripper.persona.title).toBe('Train Tripper');
+    expect(trainTripper.secondaryPersona.title).toBe('Train Tripper');
+    expect(trainTripper.secondaryPersona.summary).toBe(
+      '100% of your transit rides were on GO and UP Express.',
+    );
   });
 
   it('detects Crodie, Gerber (excluding Ottawa riders), Transit Nomad, and Plain Jane', () => {
@@ -1851,6 +1863,7 @@ describe('wrappedStats', () => {
     expect(crodie.persona.summary).toBe(
       '90% of your rides stayed inside downtown Toronto.',
     );
+    expect(crodie.secondaryPersona.title).toBe('Subway Regular');
 
     // Gerber: mixed modes all outside Downtown Toronto (>80%)
     const gerber = computeWrappedSummary(
@@ -1970,6 +1983,362 @@ describe('wrappedStats', () => {
     );
     expect(plainJane.persona.title).toBe('Plain Jane');
     expect(plainJane.persona.summary).toContain('Pure routine.');
+  });
+
+  it('resolves TTC 40-series bus routes, formatted PRESTO stop text, daytime 300 avoidance, electric fleet 6201, and standalone route vs street address', () => {
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+
+    const ttcBusSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 't41',
+          time: localIso(2026, 6, 1, 9, 0),
+          location: 'KEELE ST AT FINCH AVE W',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3510' },
+        }),
+        makeEvent({
+          id: 't43',
+          time: localIso(2026, 6, 2, 9, 0),
+          location: 'KENNEDY RD AT LAWRENCE AVE E',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '6201' },
+        }),
+        makeEvent({
+          id: 't45',
+          time: localIso(2026, 6, 3, 9, 0),
+          location: 'KIPLING AVE N OF DIXON RD STOP # 1319',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '8610' },
+        }),
+        makeEvent({
+          id: 't47',
+          time: localIso(2026, 6, 4, 9, 0),
+          location: 'LANSDOWNE AVE AND DUNDAS ST W',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3512' },
+        }),
+        makeEvent({
+          id: 't29-amp',
+          time: localIso(2026, 6, 5, 11, 0),
+          location: 'DUFFERIN & QUEEN',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '6245' },
+        }),
+        makeEvent({
+          id: 't-day-bloor',
+          time: localIso(2026, 6, 6, 14, 0),
+          location: 'BLOOR ST W AT DUFFERIN ST N/S',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3514' },
+        }),
+        makeEvent({
+          id: 't29-addr-stop',
+          time: localIso(2026, 6, 7, 15, 0),
+          location: '450 DUFFERIN ST',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3518' },
+        }),
+        // Street address in location without route must NOT extract "29 Dufferin St" as route
+        makeEvent({
+          id: 't-bad-addr',
+          time: localIso(2026, 6, 8, 15, 0),
+          location: '29 Dufferin St',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3519' },
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+
+    const busLabels = ttcBusSummary.topBusRoutes.map((r) => r.label);
+    expect(busLabels).toContain('41 KEELE');
+    expect(busLabels).toContain('43 KENNEDY');
+    expect(busLabels).toContain('45 KIPLING');
+    expect(busLabels).toContain('47 LANSDOWNE');
+    expect(busLabels).toContain('29 DUFFERIN');
+    expect(busLabels).not.toContain('300 BLOOR-DANFORTH');
+    expect(busLabels).not.toContain('29 Dufferin St');
+    // Electric fleet 6201 & 6245 + 35xx buses all counted as bus taps
+    expect(
+      ttcBusSummary.modeBreakdown.find((m) => m.id === 'bus')?.taps,
+    ).toBe(8);
+
+    const standaloneSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 't12-kingston',
+          time: localIso(2026, 6, 9, 10, 0),
+          location: '12 Kingston Rd',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3520' },
+        }),
+        makeEvent({
+          id: 't29-dash',
+          time: localIso(2026, 6, 10, 10, 0),
+          location: 'TTC - 29 - Dufferin',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3521' },
+        }),
+        makeEvent({
+          id: 't-bad-addr-only',
+          time: localIso(2026, 6, 11, 10, 0),
+          location: '29 Dufferin St',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '3522' },
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    const standaloneLabels = standaloneSummary.topBusRoutes.map((r) => r.label);
+    expect(standaloneLabels).toContain('12 KINGSTON RD');
+    expect(standaloneLabels).toContain('29 DUFFERIN');
+    expect(standaloneLabels).not.toContain('29 Dufferin St');
+  });
+
+  it('infers regional bus routes across MiWay, GO Bus, YRT/Viva, and Brampton Transit when route is omitted', () => {
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+
+    const miwayGoSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'mi-1',
+          time: localIso(2026, 6, 1, 9, 0),
+          agency: 'MiWay',
+          location: 'BURNHAMTHORPE RD AT HURONTARIO ST',
+        }),
+        makeEvent({
+          id: 'mi-2',
+          time: localIso(2026, 6, 1, 17, 0),
+          agency: 'MiWay',
+          location: '19 HURONTARIO',
+        }),
+        makeEvent({
+          id: 'go-bus-1',
+          time: localIso(2026, 6, 2, 10, 0),
+          agency: 'GO Transit',
+          location: 'Square One → Yorkdale Bus Terminal',
+          tapOnLocation: 'Square One',
+          tapOffLocation: 'Yorkdale Bus Terminal',
+          tapPhase: 'trip',
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '8120' },
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+
+    const miwayGoLabels = miwayGoSummary.topBusRoutes.map((r) => r.label);
+    expect(miwayGoLabels).toContain('26 BURNHAMTHORPE');
+    expect(miwayGoLabels).toContain('19 HURONTARIO');
+    expect(
+      miwayGoLabels.some((l) => l.startsWith('19 ') && l.includes('MISSISSAUGA')),
+    ).toBe(true);
+
+    const yrtBramptonSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'yrt-1',
+          time: localIso(2026, 6, 3, 10, 0),
+          agency: 'York Region Transit',
+          location: 'ESNA PARK DR STOP # 1319',
+        }),
+        makeEvent({
+          id: 'yrt-viva',
+          time: localIso(2026, 6, 4, 10, 0),
+          agency: 'YRT / Viva',
+          location: 'VIVA BLUE - FINCH TERMINAL',
+        }),
+        makeEvent({
+          id: 'brampton-1',
+          time: localIso(2026, 6, 5, 10, 0),
+          agency: 'Brampton Transit',
+          location: 'QUEEN ST E AT BRAMALEA RD',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+
+    const yrtBramptonLabels = yrtBramptonSummary.topBusRoutes.map((r) => r.label);
+    expect(yrtBramptonLabels).toContain('24 WOODBINE');
+    expect(yrtBramptonLabels.some((l) => l.toUpperCase() === 'VIVA BLUE')).toBe(
+      true,
+    );
+    expect(
+      yrtBramptonLabels.some((l) => l === '501 ZÜM QUEEN' || l === '1 QUEEN'),
+    ).toBe(true);
+  });
+
+  it('computes 50-80% Regular and <50% Mode Hopper secondary personas alongside primary City Hopper zones', () => {
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+    const days = [6, 7, 13, 14, 20, 21, 27, 28];
+
+    // Subway Regular (60% subway, 40% bus) across 4 routes in Downtown & Midtown -> Primary = City Hopper, Secondary = Subway Regular
+    const subwayReg = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'sr-s-0',
+          time: localIso(2026, 6, 6, 11, 0),
+          location: 'UNION STATION',
+        }),
+        makeEvent({
+          id: 'sr-s-1',
+          time: localIso(2026, 6, 6, 13, 0),
+          location: 'UNION STATION',
+        }),
+        makeEvent({
+          id: 'sr-s-2',
+          time: localIso(2026, 6, 7, 11, 0),
+          location: 'EGLINTON STATION',
+        }),
+        makeEvent({
+          id: 'sr-s-3',
+          time: localIso(2026, 6, 7, 13, 0),
+          location: 'ST GEORGE STATION',
+          route: 'Line 2 Bloor-Danforth',
+        }),
+        makeEvent({
+          id: 'sr-s-4',
+          time: localIso(2026, 6, 13, 11, 0),
+          location: 'BAY STATION',
+          route: 'Line 2 Bloor-Danforth',
+        }),
+        makeEvent({
+          id: 'sr-s-5',
+          time: localIso(2026, 6, 13, 13, 0),
+          location: 'DAVISVILLE STATION',
+        }),
+        makeEvent({
+          id: 'sr-b-0',
+          time: localIso(2026, 6, 14, 15, 0),
+          location: '29 DUFFERIN - Dufferin St at Queen St W',
+          route: '29 DUFFERIN',
+        }),
+        makeEvent({
+          id: 'sr-b-1',
+          time: localIso(2026, 6, 14, 17, 0),
+          location: '7 BATHURST - Bathurst St at Bloor St W',
+          route: '7 BATHURST',
+        }),
+        makeEvent({
+          id: 'sr-b-2',
+          time: localIso(2026, 6, 20, 15, 0),
+          location: '7 BATHURST - Bathurst St at St Clair Ave W',
+          route: '7 BATHURST',
+        }),
+        makeEvent({
+          id: 'sr-b-3',
+          time: localIso(2026, 6, 20, 17, 0),
+          location: '29 DUFFERIN - Dufferin St at St Clair Ave W',
+          route: '29 DUFFERIN',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(subwayReg.persona.title).toBe('City Hopper');
+    expect(subwayReg.persona.summary).toContain('downtown Toronto');
+    expect(subwayReg.persona.summary).toContain('Midtown');
+    expect(subwayReg.secondaryPersona.title).toBe('Subway Regular');
+    expect(subwayReg.secondaryPersona.summary).toContain('60%');
+
+    // Bus Regular (60% bus, 40% subway)
+    const busReg = computeWrappedSummary(
+      [
+        ...days.slice(0, 6).map((d, i) =>
+          makeEvent({
+            id: `br-b-${i}`,
+            time: localIso(2026, 6, d, 12, 0),
+            location: '29 DUFFERIN - Dufferin St at Queen St W',
+            route: '29 DUFFERIN',
+          }),
+        ),
+        ...days.slice(0, 4).map((d, i) =>
+          makeEvent({
+            id: `br-s-${i}`,
+            time: localIso(2026, 6, d, 16, 0),
+            location: 'EGLINTON STATION',
+          }),
+        ),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(busReg.secondaryPersona.title).toBe('Bus Regular');
+
+    // Streetcar Regular (60% streetcar, 40% subway)
+    const scReg = computeWrappedSummary(
+      [
+        ...days.slice(0, 6).map((d, i) =>
+          makeEvent({
+            id: `scr-sc-${i}`,
+            time: localIso(2026, 6, d, 12, 0),
+            location: '504 KING - King St W at Spadina Ave',
+            route: '504 KING',
+          }),
+        ),
+        ...days.slice(0, 4).map((d, i) =>
+          makeEvent({
+            id: `scr-s-${i}`,
+            time: localIso(2026, 6, d, 16, 0),
+            location: 'EGLINTON STATION',
+          }),
+        ),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(scReg.secondaryPersona.title).toBe('Streetcar Regular');
+
+    // Rail Regular (60% GO Train, 40% subway)
+    const railReg = computeWrappedSummary(
+      [
+        ...days.slice(0, 6).map((d, i) =>
+          makeEvent({
+            id: `rr-g-${i}`,
+            time: localIso(2026, 6, d, 12, 0),
+            agency: 'GO Transit',
+            location: 'OAKVILLE GO',
+            route: 'Lakeshore West',
+          }),
+        ),
+        ...days.slice(0, 4).map((d, i) =>
+          makeEvent({
+            id: `rr-s-${i}`,
+            time: localIso(2026, 6, d, 16, 0),
+            location: 'UNION STATION',
+          }),
+        ),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(railReg.secondaryPersona.title).toBe('Rail Regular');
+
+    // Mode Hopper (<50% top mode: 40% subway, 30% streetcar, 30% bus)
+    const modeHopper = computeWrappedSummary(
+      [
+        ...days.slice(0, 4).map((d, i) =>
+          makeEvent({
+            id: `mh-sub-${i}`,
+            time: localIso(2026, 6, d, 11, 0),
+            location: 'UNION STATION',
+          }),
+        ),
+        ...days.slice(0, 3).map((d, i) =>
+          makeEvent({
+            id: `mh-sc-${i}`,
+            time: localIso(2026, 6, d, 14, 0),
+            location: '504 KING - King St W at Spadina Ave',
+            route: '504 KING',
+          }),
+        ),
+        ...days.slice(0, 3).map((d, i) =>
+          makeEvent({
+            id: `mh-bus-${i}`,
+            time: localIso(2026, 6, d, 17, 0),
+            location: '29 DUFFERIN - Dufferin St at Finch Ave W',
+            route: '29 DUFFERIN',
+          }),
+        ),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(modeHopper.secondaryPersona.title).toBe('Mode Hopper');
+    expect(modeHopper.secondaryPersona.summary).toContain('40% subway');
   });
 });
 

@@ -43,6 +43,10 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
     estimatedTransferSavingsCents: 660,
     uniqueStopsCount: 6,
     persona: { title: 'Subway Regular', summary: 'Steady transit rider.' },
+    secondaryPersona: {
+      title: 'Subway Regular',
+      summary: 'Steady subway transit rider.',
+    },
     modeBreakdown: [
       { id: 'subway', label: 'Subway', taps: 7, spentCents: 1650, sharePct: 58 },
       { id: 'bus', label: 'Bus', taps: 3, spentCents: 990, sharePct: 25 },
@@ -119,9 +123,9 @@ describe('slideshow helpers', () => {
     expect(saveSlideDurationSec(12)).toBe(12);
   });
 
-  it('builds all 20 White Tile flair and content slides in section order', () => {
+  it('builds all 21 White Tile flair and content slides in section order', () => {
     const full = buildWrappedSlides(makeSummary());
-    expect(full).toHaveLength(20);
+    expect(full).toHaveLength(21);
     expect(full.map((s) => s.id)).toEqual([
       'flair-intro',
       'intro',
@@ -142,6 +146,7 @@ describe('slideshow helpers', () => {
       'months',
       'flair-persona',
       'persona',
+      'persona-secondary',
       'finale',
     ]);
   });
@@ -180,7 +185,7 @@ describe('slideshow helpers', () => {
     expect(getScatteredTilesForSlide('intro')).toHaveLength(14);
   });
 
-  it('omits empty optional slides and removes Stations flair when no station/route data exists', () => {
+  it('omits empty optional slides, falls back bus slide to top stops when routes are empty, and removes Stations flair when empty', () => {
     const subwayOnly = buildWrappedSlides(
       makeSummary({
         topBusRoutes: [],
@@ -207,6 +212,7 @@ describe('slideshow helpers', () => {
       'months',
       'flair-persona',
       'persona',
+      'persona-secondary',
       'finale',
     ]);
 
@@ -219,9 +225,11 @@ describe('slideshow helpers', () => {
         latestTap: null,
       }),
     );
-    expect(stopsOnlyWithoutRoutes.map((s) => s.id)).not.toContain('bus');
+    expect(stopsOnlyWithoutRoutes.map((s) => s.id)).toContain('flair-stations');
+    expect(stopsOnlyWithoutRoutes.find((s) => s.id === 'bus')?.title).toBe(
+      'Top Bus Stops',
+    );
     expect(stopsOnlyWithoutRoutes.map((s) => s.id)).not.toContain('streetcar');
-    expect(stopsOnlyWithoutRoutes.map((s) => s.id)).not.toContain('flair-stations');
 
     const noStationsOrEndpoints = buildWrappedSlides(
       makeSummary({
@@ -249,6 +257,7 @@ describe('slideshow helpers', () => {
       'months',
       'flair-persona',
       'persona',
+      'persona-secondary',
       'finale',
     ]);
   });
@@ -421,8 +430,19 @@ describe('slideshow helpers', () => {
     const taps = slides.find((s) => s.id === 'taps');
     const earliestLatest = slides.find((s) => s.id === 'earliest-latest');
     const persona = slides.find((s) => s.id === 'persona');
-    expect(flair && intro && taps && earliestLatest && persona).toBeDefined();
-    if (!flair || !intro || !taps || !earliestLatest || !persona) return;
+    const secondaryPersona = slides.find((s) => s.id === 'persona-secondary');
+    expect(
+      flair && intro && taps && earliestLatest && persona && secondaryPersona,
+    ).toBeDefined();
+    if (
+      !flair ||
+      !intro ||
+      !taps ||
+      !earliestLatest ||
+      !persona ||
+      !secondaryPersona
+    )
+      return;
 
     const flairTimings = getSlideAnimationTimings(flair, 6000);
     const contentTimings = getSlideAnimationTimings(taps, 8000);
@@ -447,6 +467,9 @@ describe('slideshow helpers', () => {
     expect(getSlideTextRevealCueDelaysMs(persona, contentTimings)).toEqual([
       0, 2140, 2950, 4000,
     ]);
+    expect(
+      getSlideTextRevealCueDelaysMs(secondaryPersona, contentTimings),
+    ).toEqual([0, 2140, 2950, 4000]);
     expect(
       getSlideTextRevealCueDelaysMs(taps, contentTimings, {
         prefersReducedMotion: true,

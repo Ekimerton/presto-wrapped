@@ -21,6 +21,7 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
     estimatedTransferSavingsCents: 60720,
     uniqueStopsCount: 38,
     persona: { title: 'Daily Commuter', summary: 'Steady rider.' },
+    secondaryPersona: { title: 'Subway Regular', summary: 'Steady subway rider.' },
     modeBreakdown: [],
     topSubwayStations: [],
     mostRiddenSubwayLine: null,
