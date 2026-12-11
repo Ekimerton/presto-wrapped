@@ -15,7 +15,10 @@ import {
   formatMinutesOfDay,
   getEasternDateParts,
 } from './lib/easternTime.ts';
-import { getRegionalBusRouteCandidates } from './regionalBusLookup.ts';
+import {
+  expandBareRegionalRouteCode,
+  getRegionalBusRouteCandidates,
+} from './regionalBusLookup.ts';
 import { TTC_ROUTE_NAMES } from './ttcRouteData.ts';
 import {
   expandBareTtcRouteCode,
@@ -47,6 +50,7 @@ export interface RankedStatItem {
   count: number;
   spentCents: number;
   sharePct: number;
+  isFallback?: boolean;
 }
 
 export interface ModeBreakdownItem {
@@ -355,7 +359,9 @@ const NON_ROUTE_FACILITY_RE =
 
 function normalizeExtractedRoute(raw: string, agency: string): string {
   const clean = raw.trim();
-  return isTtcAgency(agency) ? expandBareTtcRouteCode(clean) : clean;
+  return isTtcAgency(agency)
+    ? expandBareTtcRouteCode(clean)
+    : expandBareRegionalRouteCode(clean, agency);
 }
 
 function extractRouteLabelFromText(
@@ -387,6 +393,12 @@ function extractRouteLabelFromText(
       /\b(?:station|terminal|loop)\b/i.test(rhs) ||
       ADDRESS_SUFFIX_RE.test(rhs.toUpperCase().replace(/\./g, ''))
     ) {
+      if (!isTtcAgency(agency)) {
+        const expanded = expandBareRegionalRouteCode(code, agency);
+        if (expanded !== code.replace(/^0+/, '') && expanded !== code) {
+          return expanded;
+        }
+      }
       return `Route ${code}`;
     }
     return `${code} ${rhs}`;
@@ -400,7 +412,16 @@ function extractRouteLabelFromText(
   const routeBusMatch = EXPLICIT_ROUTE_OR_BUS_PREFIX_RE.exec(candidate);
   if (routeBusMatch) {
     const code = routeBusMatch[1].toUpperCase();
-    return isTtcAgency(agency) ? expandBareTtcRouteCode(code) : `Route ${code}`;
+    if (isTtcAgency(agency)) return expandBareTtcRouteCode(code);
+    const expanded = expandBareRegionalRouteCode(code, agency);
+    if (
+      expanded !== code.replace(/^0+/, '') &&
+      expanded !== code &&
+      !/^\d+[A-Z]?$/.test(expanded)
+    ) {
+      return expanded;
+    }
+    return `Route ${code}`;
   }
 
   const scNameMatch = EXPLICIT_STREETCAR_NAME_RE.exec(candidate);
@@ -447,6 +468,18 @@ function extractRouteLabelFromText(
           !NON_ROUTE_FACILITY_RE.test(restNorm) &&
           restNorm.split(/\s+/).length <= 4
         ) {
+          const expanded = expandBareRegionalRouteCode(fullCode, agency);
+          const expandedNorm = expanded
+            .toUpperCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+          const codePrefix = fullCode.replace(/^0+/, '').toUpperCase();
+          if (
+            expandedNorm !== codePrefix &&
+            expandedNorm === `${codePrefix} ${restNorm}`
+          ) {
+            return expanded;
+          }
           return `${fullCode} ${rest}`;
         }
       }
@@ -476,6 +509,65 @@ function extractRouteLabel(ev: PrestoEvent): string | null {
     extractRouteLabelFromText(ev.location, ev.agency) ??
     extractRouteLabelFromText(ev.tapOnLocation, ev.agency)
   );
+}
+
+function omitRedundantSublabel(
+  label: string,
+  agency: string,
+): string | undefined {
+  const cleanAgency = agency.trim();
+  if (!cleanAgency) return undefined;
+  const lowerLabel = label.trim().toLowerCase();
+  const lowerAgency = cleanAgency.toLowerCase();
+  if (lowerLabel === lowerAgency || lowerLabel.endsWith(`(${lowerAgency})`)) {
+    return undefined;
+  }
+  return cleanAgency;
+}
+
+function buildUnresolvedTransitFallback(
+  ev: PrestoEvent,
+  mode: 'bus' | 'streetcar',
+  stopLabel: string | null,
+): { label: string; sublabel?: string } {
+  if (stopLabel && stopLabel.trim()) {
+    const label = stopLabel.trim();
+    return {
+      label,
+      sublabel: omitRedundantSublabel(label, ev.agency),
+    };
+  }
+
+  const rawLoc = ev.location.trim();
+  if (rawLoc && !isGenericStopText(rawLoc, ev.agency) && !/^\d+$/.test(rawLoc)) {
+    return {
+      label: rawLoc,
+      sublabel: omitRedundantSublabel(rawLoc, ev.agency),
+    };
+  }
+
+  const cleanAgency = ev.agency.trim();
+  const lowerAgency = cleanAgency.toLowerCase();
+  if (
+    cleanAgency &&
+    lowerAgency !== 'presto' &&
+    lowerAgency !== 'presto system'
+  ) {
+    if (isTtcAgency(cleanAgency)) {
+      return {
+        label: mode === 'streetcar' ? 'TTC Streetcar' : 'TTC Bus',
+      };
+    }
+    if (
+      lowerAgency.includes('go transit') ||
+      /^go(?:\s+(?:rail|bus))?$/.test(lowerAgency)
+    ) {
+      return { label: 'GO Bus' };
+    }
+    return { label: cleanAgency };
+  }
+
+  return { label: mode === 'streetcar' ? 'Streetcar' : 'Bus' };
 }
 
 function extractStopLabel(ev: PrestoEvent): string | null {
@@ -1496,13 +1588,25 @@ function buildSecondaryPersona(params: {
 }
 
 function buildRankedItems(
-  items: Array<{ key: string; label: string; sublabel?: string; spentCents: number }>,
+  items: Array<{
+    key: string;
+    label: string;
+    sublabel?: string;
+    spentCents: number;
+    isFallback?: boolean;
+  }>,
   denominator: number,
   limit?: number,
 ): RankedStatItem[] {
   const map = new Map<
     string,
-    { label: string; sublabel?: string; count: number; spentCents: number }
+    {
+      label: string;
+      sublabel?: string;
+      count: number;
+      spentCents: number;
+      isFallback?: boolean;
+    }
   >();
   for (const item of items) {
     const existing = map.get(item.key);
@@ -1513,6 +1617,7 @@ function buildRankedItems(
       map.set(item.key, {
         label: item.label,
         ...(item.sublabel ? { sublabel: item.sublabel } : {}),
+        ...(item.isFallback ? { isFallback: true } : {}),
         count: 1,
         spentCents: item.spentCents,
       });
@@ -1595,6 +1700,7 @@ export function computeWrappedSummary(
     label: string;
     sublabel?: string;
     spentCents: number;
+    isFallback?: boolean;
   }> = [];
   const busStopItems: Array<{
     key: string;
@@ -1607,6 +1713,7 @@ export function computeWrappedSummary(
     label: string;
     sublabel?: string;
     spentCents: number;
+    isFallback?: boolean;
   }> = [];
   const streetcarStopItems: Array<{
     key: string;
@@ -1654,6 +1761,8 @@ export function computeWrappedSummary(
     dayKey: string;
     routes: string[];
     allowDefaultFallback: boolean;
+    fallbackLabel: string;
+    fallbackSublabel?: string;
   }> = [];
 
   const recordHighConfidenceRoute = (
@@ -1679,23 +1788,33 @@ export function computeWrappedSummary(
     agency: string,
     routeName: string,
     spentCents: number,
+    options?: { isFallback?: boolean; sublabel?: string },
   ) => {
-    const unifiedKey = `${mode}\u0000${agency}\u0000${routeName.toLowerCase()}`;
-    allRouteCounts.set(unifiedKey, (allRouteCounts.get(unifiedKey) ?? 0) + 1);
+    const isFallback = Boolean(options?.isFallback);
+    if (!isFallback) {
+      const unifiedKey = `${mode}\u0000${agency}\u0000${routeName.toLowerCase()}`;
+      allRouteCounts.set(unifiedKey, (allRouteCounts.get(unifiedKey) ?? 0) + 1);
+    }
 
     if (mode === 'bus') {
       busRouteItems.push({
-        key: `${routeName.toLowerCase()}\u0000${agency}`,
+        key: isFallback
+          ? `fallback\u0000${routeName.toLowerCase()}\u0000${options?.sublabel ?? ''}`
+          : `${routeName.toLowerCase()}\u0000${agency}`,
         label: routeName,
-        sublabel: agency,
+        sublabel: isFallback ? options?.sublabel : agency,
         spentCents,
+        ...(isFallback ? { isFallback: true } : {}),
       });
     } else {
       streetcarRouteItems.push({
-        key: routeName.toLowerCase(),
+        key: isFallback
+          ? `fallback\u0000${routeName.toLowerCase()}\u0000${options?.sublabel ?? ''}`
+          : routeName.toLowerCase(),
         label: routeName,
-        sublabel: agency,
+        sublabel: isFallback ? options?.sublabel : agency,
         spentCents,
+        ...(isFallback ? { isFallback: true } : {}),
       });
     }
   };
@@ -1750,49 +1869,71 @@ export function computeWrappedSummary(
       if (routeLabel) {
         pushResolvedRoute(mode, ev.agency, routeLabel, spent);
         recordHighConfidenceRoute(mode, ev.agency, dayKey, routeLabel);
-      } else if (isTtcAgency(ev.agency) && stopLabel) {
-        const isNightHour = eastern ? eastern.hour < 6 : undefined;
-        const candidates = getTtcRouteCandidates(stopLabel, mode, {
-          isNightHour,
-        });
-        if (candidates.routes.length === 1) {
-          tapResolvedRoute = candidates.routes[0];
-          pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
-          recordHighConfidenceRoute(
-            mode,
-            ev.agency,
-            dayKey,
-            candidates.routes[0],
-          );
-        } else if (candidates.routes.length > 1) {
-          pendingAmbiguousRoutes.push({
-            mode,
-            agency: ev.agency,
-            spentCents: spent,
-            dayKey,
-            routes: candidates.routes,
-            allowDefaultFallback: candidates.allowDefaultFallback,
+      } else {
+        const fallback = buildUnresolvedTransitFallback(ev, mode, stopLabel);
+        if (isTtcAgency(ev.agency) && stopLabel) {
+          const isNightHour = eastern ? eastern.hour < 6 : undefined;
+          const candidates = getTtcRouteCandidates(stopLabel, mode, {
+            isNightHour,
           });
-        }
-      } else if (mode === 'bus' && !isTtcAgency(ev.agency) && stopLabel) {
-        const candidates = getRegionalBusRouteCandidates(ev.agency, stopLabel);
-        if (candidates.routes.length === 1) {
-          tapResolvedRoute = candidates.routes[0];
-          pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
-          recordHighConfidenceRoute(
-            mode,
-            ev.agency,
-            dayKey,
-            candidates.routes[0],
-          );
-        } else if (candidates.routes.length > 1) {
-          pendingAmbiguousRoutes.push({
-            mode,
-            agency: ev.agency,
-            spentCents: spent,
-            dayKey,
-            routes: candidates.routes,
-            allowDefaultFallback: candidates.allowDefaultFallback,
+          if (candidates.routes.length === 1) {
+            tapResolvedRoute = candidates.routes[0];
+            pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
+            recordHighConfidenceRoute(
+              mode,
+              ev.agency,
+              dayKey,
+              candidates.routes[0],
+            );
+          } else if (candidates.routes.length > 1) {
+            pendingAmbiguousRoutes.push({
+              mode,
+              agency: ev.agency,
+              spentCents: spent,
+              dayKey,
+              routes: candidates.routes,
+              allowDefaultFallback: candidates.allowDefaultFallback,
+              fallbackLabel: fallback.label,
+              fallbackSublabel: fallback.sublabel,
+            });
+          } else {
+            pushResolvedRoute(mode, ev.agency, fallback.label, spent, {
+              isFallback: true,
+              sublabel: fallback.sublabel,
+            });
+          }
+        } else if (mode === 'bus' && !isTtcAgency(ev.agency) && stopLabel) {
+          const candidates = getRegionalBusRouteCandidates(ev.agency, stopLabel);
+          if (candidates.routes.length === 1) {
+            tapResolvedRoute = candidates.routes[0];
+            pushResolvedRoute(mode, ev.agency, candidates.routes[0], spent);
+            recordHighConfidenceRoute(
+              mode,
+              ev.agency,
+              dayKey,
+              candidates.routes[0],
+            );
+          } else if (candidates.routes.length > 1) {
+            pendingAmbiguousRoutes.push({
+              mode,
+              agency: ev.agency,
+              spentCents: spent,
+              dayKey,
+              routes: candidates.routes,
+              allowDefaultFallback: candidates.allowDefaultFallback,
+              fallbackLabel: fallback.label,
+              fallbackSublabel: fallback.sublabel,
+            });
+          } else {
+            pushResolvedRoute(mode, ev.agency, fallback.label, spent, {
+              isFallback: true,
+              sublabel: fallback.sublabel,
+            });
+          }
+        } else {
+          pushResolvedRoute(mode, ev.agency, fallback.label, spent, {
+            isFallback: true,
+            sublabel: fallback.sublabel,
           });
         }
       }
@@ -1890,6 +2031,17 @@ export function computeWrappedSummary(
         pending.agency,
         chosen,
         pending.spentCents,
+      );
+    } else {
+      pushResolvedRoute(
+        pending.mode,
+        pending.agency,
+        pending.fallbackLabel,
+        pending.spentCents,
+        {
+          isFallback: true,
+          sublabel: pending.fallbackSublabel,
+        },
       );
     }
   }

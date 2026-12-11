@@ -1,92 +1,46 @@
 import {
+  BRAMPTON_HUB_ROUTES,
+  BRAMPTON_ROUTE_NAMES,
+  BRAMPTON_STOP_ROUTES,
+  BRAMPTON_STREET_ROUTES,
+  BURLINGTON_HUB_ROUTES,
+  BURLINGTON_ROUTE_NAMES,
+  BURLINGTON_STOP_ROUTES,
+  BURLINGTON_STREET_ROUTES,
+  DRT_HUB_ROUTES,
+  DRT_ROUTE_NAMES,
+  DRT_STOP_ROUTES,
+  DRT_STREET_ROUTES,
   GO_BUS_ROUTE_NAMES,
   GO_BUS_STOP_ROUTES,
+  HSR_HUB_ROUTES,
+  HSR_ROUTE_NAMES,
+  HSR_STOP_ROUTES,
+  HSR_STREET_ROUTES,
   MIWAY_HUB_ROUTES,
   MIWAY_ROUTE_NAMES,
   MIWAY_STOP_ROUTES,
   MIWAY_STREET_ROUTES,
+  OAKVILLE_HUB_ROUTES,
+  OAKVILLE_ROUTE_NAMES,
+  OAKVILLE_STOP_ROUTES,
+  OAKVILLE_STREET_ROUTES,
+  YRT_HUB_ROUTES,
+  YRT_ROUTE_NAMES,
+  YRT_STOP_CODE_ROUTES,
+  YRT_STOP_ROUTES,
+  YRT_STREET_ROUTES,
 } from './regionalBusData.ts';
 import {
   extractPrimaryStreet,
   normalizeTtcStopText,
 } from './ttcRouteLookup.ts';
 
-const YRT_STREET_ROUTES: Readonly<Record<string, readonly string[]>> = {
-  'HIGHWAY 7': ['1 HIGHWAY 7'],
-  'HWY 7': ['1 HIGHWAY 7'],
-  'YONGE ST': ['98 YONGE', '99 YONGE'],
-  'BATHURST ST': ['88 BATHURST'],
-  'BAYVIEW AVE': ['91 BAYVIEW'],
-  'LESLIE ST': ['90 LESLIE'],
-  'JANE ST': ['20 JANE'],
-  'DUFFERIN ST': ['105 DUFFERIN'],
-  'KEELE ST': ['107 KEELE'],
-  'WOODBINE AVE': ['24 WOODBINE'],
-  'ESNA PARK DR': ['24 WOODBINE'],
-  'KENNEDY RD': ['8 KENNEDY'],
-  'WARDEN AVE': ['68 WARDEN'],
-  'MCCOWAN RD': ['129 MCCOWAN NORTH'],
-  'MARKHAM RD': ['102 MARKHAM RD'],
-  'MAJOR MACKENZIE DR': ['4 MAJOR MACKENZIE'],
-  'MAJOR MACKENZIE DR E': ['4 MAJOR MACKENZIE'],
-  'MAJOR MACKENZIE DR W': ['4 MAJOR MACKENZIE'],
-  'RUTHERFORD RD': ['85 RUTHERFORD'],
-  'CARRVILLE RD': ['85 RUTHERFORD'],
-  '16TH AVE': ['16 16TH AVE'],
-  'CLARK AVE': ['5 CLARK'],
-  'CLARK AVE W': ['5 CLARK'],
-  'CLARK AVE E': ['5 CLARK'],
-  'CENTRE ST': ['3 THORNHILL'],
-  'STEELES AVE': ['77 HIGHWAY 7'],
-  'STEELES AVE E': ['77 HIGHWAY 7'],
-  'STEELES AVE W': ['77 HIGHWAY 7'],
-  'DAVIS DR': ['50 QUEENSWAY'],
-  'MULOCK DR': ['55 DAVIS'],
-  'GREEN LANE': ['52 HOLLAND LANDING'],
-  'WELLINGTON ST': ['33 WELLINGTON'],
-  'WELLINGTON ST E': ['33 WELLINGTON'],
-  'WELLINGTON ST W': ['33 WELLINGTON'],
-  'STOUFFVILLE RD': ['9 9TH LINE'],
-};
-
-const BRAMPTON_STREET_ROUTES: Readonly<Record<string, readonly string[]>> = {
-  'QUEEN ST': ['501 ZÜM QUEEN', '1 QUEEN'],
-  'QUEEN ST E': ['501 ZÜM QUEEN', '1 QUEEN'],
-  'QUEEN ST W': ['501 ZÜM QUEEN', '1 QUEEN'],
-  'MAIN ST': ['502 ZÜM MAIN', '2 MAIN'],
-  'MAIN ST N': ['502 ZÜM MAIN', '2 MAIN'],
-  'MAIN ST S': ['502 ZÜM MAIN', '2 MAIN'],
-  'HURONTARIO ST': ['502 ZÜM MAIN', '2 MAIN'],
-  'BOVAIRD DR': ['505 ZÜM BOVAIRD', '5 BOVAIRD'],
-  'BOVAIRD DR E': ['505 ZÜM BOVAIRD', '5 BOVAIRD'],
-  'BOVAIRD DR W': ['505 ZÜM BOVAIRD', '5 BOVAIRD'],
-  'STEELES AVE': ['511 ZÜM STEELES', '11 STEELES'],
-  'STEELES AVE E': ['511 ZÜM STEELES', '11 STEELES'],
-  'STEELES AVE W': ['511 ZÜM STEELES', '11 STEELES'],
-  'MCLAUGHLIN RD': ['3 MCLAUGHLIN'],
-  'CHINGUACOUSY RD': ['4 CHINGUACOUSY'],
-  'KENNEDY RD': ['7 KENNEDY'],
-  'TORBRAM RD': ['14 TORBRAM'],
-  'BRAMALEA RD': ['15 BRAMALEA'],
-  'DIXIE RD': ['18 DIXIE'],
-  'SANDALWOOD PKWY': ['23 SANDALWOOD'],
-  'SANDALWOOD PKWY E': ['23 SANDALWOOD'],
-  'SANDALWOOD PKWY W': ['23 SANDALWOOD'],
-  'AIRPORT RD': ['30 AIRPORT RD'],
-  'WILLIAMS PKWY': ['29 WILLIAMS'],
-  'VODDEN ST': ['9 VODDEN'],
-  'VODDEN ST E': ['9 VODDEN'],
-  'VODDEN ST W': ['9 VODDEN'],
-  'CLARK BLVD': ['12 GRENOBLE'],
-  'RAY LAWSON BLVD': ['54 COUNTY COURT'],
-  'CREDITVIEW RD': ['60 MISSISSAUGA ROAD'],
-  'MISSISSAUGA RD': ['60 MISSISSAUGA ROAD'],
-};
-
 const CONNECTOR_SPLIT_RE =
   /\s+(?:AT|OPP|NEAR|NORTH OF|SOUTH OF|EAST OF|WEST OF)\s+/;
 const STREET_SUFFIX_RE =
-  /\s+(?:ST|AVE|RD|BLVD|DR|CRES|CRT|PL|PKWY|TERR|GDNS|SQ|WAY|LANE|TRAIL|GATE|CIR|LINE)(?:\s+([NEWS]))?$/;
+  /\s+(?:ST|AVE|RD|BLVD|DR|CRES|CRT|PL|PKWY|TERR|GDNS|SQ|WAY|LANE|TRAIL|GATE|CIR|CIRCLE|LINE)(?:\s+([NEWS]))?$/;
+const SYNTHETIC_FALLBACK_STOP_RE = /^Stop #\d+\s*\(.+\)$/i;
 
 function buildStemMap(
   streetMap: Readonly<Record<string, string>>,
@@ -120,16 +74,117 @@ function buildStemMap(
   return out;
 }
 
-const MIWAY_STREET_STEM_ROUTES = buildStemMap(MIWAY_STREET_ROUTES);
+interface RegionalAgencyTables {
+  routeNames: Readonly<Record<string, string>>;
+  streetRoutes: Readonly<Record<string, string>>;
+  streetStemRoutes: Readonly<Record<string, readonly string[]>>;
+  stopRoutes: Readonly<Record<string, string>>;
+  hubRoutes: Readonly<Record<string, string>>;
+  stopCodeRoutes?: Readonly<Record<string, string>>;
+  hubAliases?: (norm: string) => string[];
+  defaultNamePrefix?: string;
+}
+
+const AGENCY_TABLES: Readonly<Record<string, RegionalAgencyTables>> = {
+  miway: {
+    routeNames: MIWAY_ROUTE_NAMES,
+    streetRoutes: MIWAY_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(MIWAY_STREET_ROUTES),
+    stopRoutes: MIWAY_STOP_ROUTES,
+    hubRoutes: MIWAY_HUB_ROUTES,
+    hubAliases: (norm) => [
+      norm.replace(/\bCITY CENTRE\b/, 'CITY CENTRE TRANSIT TERMINAL'),
+    ],
+  },
+  yrt: {
+    routeNames: YRT_ROUTE_NAMES,
+    streetRoutes: YRT_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(YRT_STREET_ROUTES),
+    stopRoutes: YRT_STOP_ROUTES,
+    hubRoutes: YRT_HUB_ROUTES,
+    stopCodeRoutes: YRT_STOP_CODE_ROUTES,
+  },
+  brampton: {
+    routeNames: BRAMPTON_ROUTE_NAMES,
+    streetRoutes: BRAMPTON_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(BRAMPTON_STREET_ROUTES),
+    stopRoutes: BRAMPTON_STOP_ROUTES,
+    hubRoutes: BRAMPTON_HUB_ROUTES,
+  },
+  drt: {
+    routeNames: DRT_ROUTE_NAMES,
+    streetRoutes: DRT_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(DRT_STREET_ROUTES),
+    stopRoutes: DRT_STOP_ROUTES,
+    hubRoutes: DRT_HUB_ROUTES,
+    defaultNamePrefix: 'Route',
+  },
+  oakville: {
+    routeNames: OAKVILLE_ROUTE_NAMES,
+    streetRoutes: OAKVILLE_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(OAKVILLE_STREET_ROUTES),
+    stopRoutes: OAKVILLE_STOP_ROUTES,
+    hubRoutes: OAKVILLE_HUB_ROUTES,
+  },
+  burlington: {
+    routeNames: BURLINGTON_ROUTE_NAMES,
+    streetRoutes: BURLINGTON_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(BURLINGTON_STREET_ROUTES),
+    stopRoutes: BURLINGTON_STOP_ROUTES,
+    hubRoutes: BURLINGTON_HUB_ROUTES,
+  },
+  hsr: {
+    routeNames: HSR_ROUTE_NAMES,
+    streetRoutes: HSR_STREET_ROUTES,
+    streetStemRoutes: buildStemMap(HSR_STREET_ROUTES),
+    stopRoutes: HSR_STOP_ROUTES,
+    hubRoutes: HSR_HUB_ROUTES,
+  },
+};
+
+function detectRegionalAgencyKey(agency: string): string | null {
+  const lower = agency.trim().toLowerCase();
+  if (/miway|mississauga/i.test(lower)) return 'miway';
+  if (/york|\byrt\b|\bviva\b/i.test(lower)) return 'yrt';
+  if (/brampton/i.test(lower)) return 'brampton';
+  if (/durham|\bdrt\b/i.test(lower)) return 'drt';
+  if (/oakville/i.test(lower)) return 'oakville';
+  if (/burlington/i.test(lower)) return 'burlington';
+  if (/hamilton|\bhsr\b/i.test(lower)) return 'hsr';
+  return null;
+}
 
 function parsePipeCodes(value: string | undefined): string[] {
   return value ? value.split('|').filter(Boolean) : [];
 }
 
-function formatMiwayRouteLabel(code: string): string {
+function formatVivaLine(color: string): string {
+  const c = color.trim().toLowerCase();
+  return `Viva ${c[0].toUpperCase()}${c.slice(1)}`;
+}
+
+function formatAgencyRouteLabel(
+  code: string,
+  tables: RegionalAgencyTables,
+): string {
   const clean = code.trim().toUpperCase();
-  const name = MIWAY_ROUTE_NAMES[clean];
-  return name ? `${clean} ${name}` : clean;
+  const vivaMatch = /^VIVA\s+(BLUE|ORANGE|PURPLE|YELLOW|PINK|GREEN|SILVER)$/i.exec(
+    clean,
+  );
+  if (vivaMatch) {
+    return formatVivaLine(vivaMatch[1]);
+  }
+  const directName = tables.routeNames[clean];
+  if (directName) return `${clean} ${directName}`;
+  const branchMatch = /^(\d{1,3})([A-Z])$/.exec(clean);
+  if (branchMatch) {
+    const baseName = tables.routeNames[branchMatch[1]];
+    if (baseName) return `${clean} ${baseName}`;
+  }
+  if (tables.defaultNamePrefix && /^\d+[A-Z]?$/.test(clean)) {
+    return `${tables.defaultNamePrefix} ${clean}`;
+  }
+  return clean;
 }
 
 function formatGoBusRouteLabel(code: string): string {
@@ -138,82 +193,155 @@ function formatGoBusRouteLabel(code: string): string {
   return name ? `${clean} ${name}` : `GO Bus ${clean}`;
 }
 
-function lookupStreetMap(
-  streetMap: Readonly<Record<string, readonly string[]>>,
-  key: string,
-): readonly string[] | null {
-  if (key in streetMap) return streetMap[key];
-  const bare = key.replace(/\s+[NEWS]$/, '').trim();
-  if (bare !== key && bare in streetMap) return streetMap[bare];
-  return null;
+export function expandBareRegionalRouteCode(
+  raw: string,
+  agency: string,
+): string {
+  const clean = raw.trim();
+  if (!clean) return clean;
+
+  const agencyLower = agency.trim().toLowerCase();
+  const stripped = clean
+    .replace(/^(?:route|bus|rte)\s*#?\s*/i, '')
+    .trim();
+
+  if (
+    agencyLower.includes('go transit') ||
+    /^go(?:\s+(?:rail|bus))?$/.test(agencyLower)
+  ) {
+    const goMatch = /^0*(\d{1,3})([A-Z]?)$/i.exec(stripped);
+    if (goMatch) {
+      return formatGoBusRouteLabel(
+        `${Number(goMatch[1])}${goMatch[2].toUpperCase()}`,
+      );
+    }
+    return clean;
+  }
+
+  const agencyKey = detectRegionalAgencyKey(agency);
+  if (!agencyKey) return clean;
+  const tables = AGENCY_TABLES[agencyKey];
+
+  if (agencyKey === 'yrt') {
+    const vivaOnly =
+      /^(?:viva\s+)?(blue|orange|purple|yellow|pink|green|silver)(?:\s+[a-z0-9])?$/i.exec(
+        stripped,
+      );
+    if (vivaOnly) {
+      return formatVivaLine(vivaOnly[1]);
+    }
+  }
+
+  const codeMatch = /^0*(\d{1,3})([A-Z]?)$/i.exec(stripped);
+  if (codeMatch) {
+    const num = Number(codeMatch[1]);
+    if (num > 0) {
+      const code = `${num}${codeMatch[2].toUpperCase()}`;
+      return formatAgencyRouteLabel(code, tables);
+    }
+  }
+
+  return clean;
 }
 
-function lookupMiwaySegment(segment: string): {
-  routes: string[];
-  allowDefaultFallback: boolean;
-} {
-  const norm = normalizeTtcStopText(segment);
-  if (!norm) return { routes: [], allowDefaultFallback: false };
+function lookupAgencySegment(
+  segment: string,
+  tables: RegionalAgencyTables,
+): { routes: string[]; allowDefaultFallback: boolean } {
+  const trimmed = segment.trim();
+  if (!trimmed) return { routes: [], allowDefaultFallback: false };
 
-  // 1. Direct exact stop override
-  const directStop = parsePipeCodes(MIWAY_STOP_ROUTES[norm]);
-  if (directStop.length > 0) {
-    return {
-      routes: directStop.map(formatMiwayRouteLabel),
-      allowDefaultFallback: true,
-    };
-  }
-
-  // 2. Primary street & stem lookup (before swapped cross-street override)
-  const primary = extractPrimaryStreet(norm);
-  const candidatesToTry = primary
-    ? [primary, primary.replace(/\s+[NEWS]$/, '').trim()]
-    : [norm, norm.replace(/^\d+[A-Z]?\s+/, '').trim()];
-
-  for (const key of candidatesToTry) {
-    if (!key) continue;
-    const directStreet = parsePipeCodes(MIWAY_STREET_ROUTES[key]);
-    if (directStreet.length > 0) {
-      return {
-        routes: directStreet.map(formatMiwayRouteLabel),
-        allowDefaultFallback: true,
-      };
-    }
-    const stemRoutes = MIWAY_STREET_STEM_ROUTES[key];
-    if (stemRoutes && stemRoutes.length > 0) {
-      return {
-        routes: stemRoutes.map(formatMiwayRouteLabel),
-        allowDefaultFallback: true,
-      };
-    }
-  }
-
-  // 3. Swapped exact stop override (when primary street has no match)
-  const conn = CONNECTOR_SPLIT_RE.exec(norm);
-  if (conn) {
-    const a = norm.slice(0, conn.index).trim();
-    const b = norm.slice(conn.index + conn[0].length).trim();
-    if (a && b) {
-      const swapped = parsePipeCodes(MIWAY_STOP_ROUTES[`${b} AT ${a}`]);
-      if (swapped.length > 0) {
+  // 1. Direct YRT stop-code match (ignore synthetic fallback strings like Stop #12345 (YRT))
+  if (tables.stopCodeRoutes && !SYNTHETIC_FALLBACK_STOP_RE.test(trimmed)) {
+    const stopCodeMatch = /\bSTOP\s*#?\s*(\d{3,5})\b/i.exec(trimmed);
+    if (stopCodeMatch) {
+      const codeRoutes = parsePipeCodes(tables.stopCodeRoutes[stopCodeMatch[1]]);
+      if (codeRoutes.length > 0) {
         return {
-          routes: swapped.map(formatMiwayRouteLabel),
+          routes: codeRoutes.map((c) => formatAgencyRouteLabel(c, tables)),
           allowDefaultFallback: true,
         };
       }
     }
   }
 
-  // 3. Multi-route hubs/terminals (disambiguate only against high-confidence routes)
+  const norm = normalizeTtcStopText(trimmed);
+  if (!norm) return { routes: [], allowDefaultFallback: false };
+
+  // 2. Direct exact stop override
+  const directStop = parsePipeCodes(tables.stopRoutes[norm]);
+  if (directStop.length > 0) {
+    return {
+      routes: directStop.map((c) => formatAgencyRouteLabel(c, tables)),
+      allowDefaultFallback: true,
+    };
+  }
+
+  // 3. Primary street, stripped-suffix & stem lookup
+  const primary = extractPrimaryStreet(norm);
+  const baseCandidates = primary
+    ? [primary, primary.replace(/\s+[NEWS]$/, '').trim()]
+    : [norm, norm.replace(/^\d+[A-Z]?\s+/, '').trim()];
+
+  const candidatesToTry: string[] = [];
+  const seenCand = new Set<string>();
+  const addCand = (val: string) => {
+    if (val && !seenCand.has(val)) {
+      seenCand.add(val);
+      candidatesToTry.push(val);
+    }
+  };
+  for (const cand of baseCandidates) {
+    addCand(cand);
+    const stripped = cand.replace(STREET_SUFFIX_RE, '').trim();
+    if (stripped && stripped.length >= 3 && stripped !== cand) {
+      addCand(stripped);
+    }
+  }
+
+  for (const key of candidatesToTry) {
+    const directStreet = parsePipeCodes(tables.streetRoutes[key]);
+    if (directStreet.length > 0) {
+      return {
+        routes: directStreet.map((c) => formatAgencyRouteLabel(c, tables)),
+        allowDefaultFallback: true,
+      };
+    }
+    const stemRoutes = tables.streetStemRoutes[key];
+    if (stemRoutes && stemRoutes.length > 0) {
+      return {
+        routes: stemRoutes.map((c) => formatAgencyRouteLabel(c, tables)),
+        allowDefaultFallback: true,
+      };
+    }
+  }
+
+  // 4. Swapped exact stop override (when primary street has no match)
+  const conn = CONNECTOR_SPLIT_RE.exec(norm);
+  if (conn) {
+    const a = norm.slice(0, conn.index).trim();
+    const b = norm.slice(conn.index + conn[0].length).trim();
+    if (a && b) {
+      const swapped = parsePipeCodes(tables.stopRoutes[`${b} AT ${a}`]);
+      if (swapped.length > 0) {
+        return {
+          routes: swapped.map((c) => formatAgencyRouteLabel(c, tables)),
+          allowDefaultFallback: true,
+        };
+      }
+    }
+  }
+
+  // 5. Multi-route hubs/terminals (disambiguate against higher-confidence routes)
   const hubCandidates = [
     norm,
-    norm.replace(/\bCITY CENTRE\b/, 'CITY CENTRE TRANSIT TERMINAL'),
+    ...(tables.hubAliases ? tables.hubAliases(norm) : []),
   ];
   for (const key of hubCandidates) {
-    const hub = parsePipeCodes(MIWAY_HUB_ROUTES[key]);
+    const hub = parsePipeCodes(tables.hubRoutes[key]);
     if (hub.length > 0) {
       return {
-        routes: hub.map(formatMiwayRouteLabel),
+        routes: hub.map((c) => formatAgencyRouteLabel(c, tables)),
         allowDefaultFallback: false,
       };
     }
@@ -263,27 +391,6 @@ function lookupGoBusSegment(segment: string): string[] {
   return [];
 }
 
-function lookupCuratedStreetRoutes(
-  segment: string,
-  streetMap: Readonly<Record<string, readonly string[]>>,
-): string[] {
-  const norm = normalizeTtcStopText(segment);
-  if (!norm) return [];
-  const primary = extractPrimaryStreet(norm);
-  const candidates = primary
-    ? [primary]
-    : [norm, norm.replace(/^\d+[A-Z]?\s+/, '').trim()];
-
-  for (const cand of candidates) {
-    if (!cand) continue;
-    const hit = lookupStreetMap(streetMap, cand);
-    if (hit && hit.length > 0) {
-      return [...hit];
-    }
-  }
-  return [];
-}
-
 export function getRegionalBusRouteCandidates(
   agency: string,
   stopLabel: string,
@@ -297,30 +404,7 @@ export function getRegionalBusRouteCandidates(
     return { routes: [], allowDefaultFallback: false };
   }
 
-  // 1. MiWay
-  if (/miway|mississauga/i.test(agencyLower)) {
-    const perSeg = segments
-      .map((seg) => lookupMiwaySegment(seg))
-      .filter((r) => r.routes.length > 0);
-    if (perSeg.length === 0) {
-      return { routes: [], allowDefaultFallback: false };
-    }
-    if (perSeg.length > 1) {
-      const intersection = perSeg[0].routes.filter((r) =>
-        perSeg.slice(1).every((other) => other.routes.includes(r)),
-      );
-      if (intersection.length > 0) {
-        return {
-          routes: intersection,
-          allowDefaultFallback:
-            intersection.length <= 2 || perSeg[0].allowDefaultFallback,
-        };
-      }
-    }
-    return perSeg[0];
-  }
-
-  // 2. GO Bus
+  // 1. GO Bus
   if (
     agencyLower.includes('go transit') ||
     /^go(?:\s+(?:rail|bus))?$/.test(agencyLower)
@@ -348,58 +432,43 @@ export function getRegionalBusRouteCandidates(
     };
   }
 
-  // 3. York Region Transit / Viva
-  if (/york|\byrt\b|\bviva\b/i.test(agencyLower)) {
+  // 2. GTA / Hamilton municipal bus agencies (MiWay, YRT/Viva, Brampton, DRT, Oakville, Burlington, HSR)
+  const agencyKey = detectRegionalAgencyKey(agency);
+  if (!agencyKey) {
+    return { routes: [], allowDefaultFallback: false };
+  }
+
+  if (agencyKey === 'yrt') {
     for (const seg of segments) {
-      const vivaMatch = /\bViva\s+(Blue|Orange|Purple|Yellow|Pink|Green|Silver)\b/i.exec(
-        seg,
-      );
+      const vivaMatch =
+        /\bViva\s+(Blue|Orange|Purple|Yellow|Pink|Green|Silver)\b/i.exec(seg);
       if (vivaMatch) {
-        const lineName = `Viva ${vivaMatch[1][0].toUpperCase()}${vivaMatch[1].slice(1).toLowerCase()}`;
-        return { routes: [lineName], allowDefaultFallback: true };
+        return {
+          routes: [formatVivaLine(vivaMatch[1])],
+          allowDefaultFallback: true,
+        };
       }
     }
-    const perSeg = segments
-      .map((seg) => lookupCuratedStreetRoutes(seg, YRT_STREET_ROUTES))
-      .filter((arr) => arr.length > 0);
-    if (perSeg.length === 0) {
-      return { routes: [], allowDefaultFallback: false };
-    }
-    if (perSeg.length > 1) {
-      const intersection = perSeg[0].filter((r) =>
-        perSeg.slice(1).every((other) => other.includes(r)),
-      );
-      if (intersection.length > 0) {
-        return { routes: intersection, allowDefaultFallback: true };
-      }
-    }
-    return {
-      routes: perSeg[0],
-      allowDefaultFallback: perSeg[0].length <= 2,
-    };
   }
 
-  // 4. Brampton Transit
-  if (/brampton/i.test(agencyLower)) {
-    const perSeg = segments
-      .map((seg) => lookupCuratedStreetRoutes(seg, BRAMPTON_STREET_ROUTES))
-      .filter((arr) => arr.length > 0);
-    if (perSeg.length === 0) {
-      return { routes: [], allowDefaultFallback: false };
-    }
-    if (perSeg.length > 1) {
-      const intersection = perSeg[0].filter((r) =>
-        perSeg.slice(1).every((other) => other.includes(r)),
-      );
-      if (intersection.length > 0) {
-        return { routes: intersection, allowDefaultFallback: true };
-      }
-    }
-    return {
-      routes: perSeg[0],
-      allowDefaultFallback: perSeg[0].length <= 2,
-    };
+  const tables = AGENCY_TABLES[agencyKey];
+  const perSeg = segments
+    .map((seg) => lookupAgencySegment(seg, tables))
+    .filter((r) => r.routes.length > 0);
+  if (perSeg.length === 0) {
+    return { routes: [], allowDefaultFallback: false };
   }
-
-  return { routes: [], allowDefaultFallback: false };
+  if (perSeg.length > 1) {
+    const intersection = perSeg[0].routes.filter((r) =>
+      perSeg.slice(1).every((other) => other.routes.includes(r)),
+    );
+    if (intersection.length > 0) {
+      return {
+        routes: intersection,
+        allowDefaultFallback:
+          intersection.length <= 2 || perSeg[0].allowDefaultFallback,
+      };
+    }
+  }
+  return perSeg[0];
 }

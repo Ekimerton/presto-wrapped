@@ -245,6 +245,14 @@ function splitRouteBadgeAndName(raw: string): {
   };
 }
 
+function formatFallbackProseLabel(raw: string): string {
+  const clean = raw.trim();
+  if (/^Stop\s*#/i.test(clean) || clean !== clean.toUpperCase()) {
+    return clean;
+  }
+  return toShortLocationLabel(clean);
+}
+
 function formatCompactHourRange(range: string): string {
   const parts = range.split('–').map((p) => p.trim());
   if (parts.length !== 2) return range;
@@ -780,12 +788,13 @@ function buildRankedListSlide({
             );
           }
 
-          const parsed = showRouteBadges
-            ? splitRouteBadgeAndName(item.label)
-            : { code: null, name: item.label };
+          const parsed =
+            showRouteBadges && !item.isFallback
+              ? splitRouteBadgeAndName(item.label)
+              : { code: null, name: item.label.toUpperCase() };
           return (
             <div
-              key={item.label}
+              key={`${item.label}-${item.sublabel ?? ''}-${idx}`}
               className={compact ? 'space-y-1' : 'space-y-1.5'}
             >
               <div className="flex items-center justify-between gap-2">
@@ -1763,17 +1772,23 @@ export function WrappedSlideshow({
         const items = hasRoutes ? summary.topBusRoutes : summary.topBusStops;
         const topItem = items[0];
         if (!topItem) return null;
-        const parsedTop = hasRoutes ? splitRouteBadgeAndName(topItem.label) : null;
+        const allFallback = hasRoutes && items.every((i) => i.isFallback);
+        const isTopFallback = !hasRoutes || Boolean(topItem.isFallback);
+        const parsedTop = !isTopFallback
+          ? splitRouteBadgeAndName(topItem.label)
+          : null;
 
         return (
           <div id="wrapped-bus-section" className="flex min-h-0 flex-1 flex-col">
             {buildRankedListSlide({
               items,
               showRouteBadges: hasRoutes,
-              beat1: hasRoutes
-                ? 'Above ground, you kept things moving. Your top bus routes were…'
-                : 'Above ground, you kept things moving. Your top bus stops were…',
-              beat3: hasRoutes && parsedTop ? (
+              beat1: allFallback
+                ? 'Above ground, you kept things moving. Your top bus rides were…'
+                : hasRoutes
+                  ? 'Above ground, you kept things moving. Your top bus routes were…'
+                  : 'Above ground, you kept things moving. Your top bus stops were…',
+              beat3: !isTopFallback && parsedTop ? (
                 <>
                   {parsedTop.code ? 'The ' : ''}
                   <span className="font-black text-[#B8522E]">
@@ -1786,10 +1801,10 @@ export function WrappedSlideshow({
               ) : (
                 <>
                   <span className="font-black text-[#B8522E]">
-                    {toShortLocationLabel(topItem.label)}
+                    {formatFallbackProseLabel(topItem.label)}
                   </span>{' '}
-                  was your go-to bus stop, with{' '}
-                  {topItem.count.toLocaleString('en-CA')}{' '}
+                  {hasRoutes ? 'led your bus rides' : 'was your go-to bus stop'},
+                  with {topItem.count.toLocaleString('en-CA')}{' '}
                   {topItem.count === 1 ? 'tap' : 'taps'}{' '}
                   {periodCopy.trailingClause}.
                 </>
@@ -1808,7 +1823,9 @@ export function WrappedSlideshow({
         const items = summary.topStreetcarRoutes;
         const topItem = items[0];
         if (!topItem) return null;
-        const parsedTop = splitRouteBadgeAndName(topItem.label);
+        const parsedTop = !topItem.isFallback
+          ? splitRouteBadgeAndName(topItem.label)
+          : null;
 
         return (
           <div
@@ -1822,7 +1839,9 @@ export function WrappedSlideshow({
               beat3: (
                 <>
                   <span className="font-black text-[#B8522E]">
-                    {parsedTop.prose}
+                    {parsedTop
+                      ? parsedTop.prose
+                      : formatFallbackProseLabel(topItem.label)}
                   </span>{' '}
                   led your downtown trips with{' '}
                   {topItem.count.toLocaleString('en-CA')}{' '}

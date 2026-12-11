@@ -96,15 +96,23 @@ export function isTtcAgency(agency: string): boolean {
 }
 
 export function normalizeTtcStopText(raw: string): string {
-  // Keep 100% in sync with normalize_ttc_stop_text in scripts/generate-ttc-route-data.py.
+  // Keep in sync with normalize_stop_text in scripts/generate-regional-bus-data.py and scripts/generate-ttc-route-data.py.
   let s = raw.trim().toUpperCase();
-  // Strip quadrant side tokens like N/S, E/S, W/S and stop numbers before splitting slashes
+  // Strip directional parentheticals and quadrant/stop tokens before splitting connectors
+  s = s.replace(
+    /\(\s*(?:NORTH|SOUTH|EAST|WEST|NB|SB|EB|WB)\s*(?:STOP|SIDE|BOUND)?\s*\)/g,
+    ' ',
+  );
+  s = s.replace(/\bN\s*\/\s*OF\b/g, 'NORTH OF');
+  s = s.replace(/\bS\s*\/\s*OF\b/g, 'SOUTH OF');
+  s = s.replace(/\bE\s*\/\s*OF\b/g, 'EAST OF');
+  s = s.replace(/\bW\s*\/\s*OF\b/g, 'WEST OF');
   s = s.replace(/\b[NEWS]\/[NEWS]\b/g, ' ');
   s = s.replace(/\bSTOP\s*#?\s*\d+\b/g, ' ');
   s = s.replace(/\s+/g, ' ').trim();
 
   // Convert "STREET A - STREET B" into "STREET A AT STREET B" when no connector is present
-  const hasConnector = /[@&/]|\b(?:AT|OPP|OPPOSITE|NEAR)\b/.test(s);
+  const hasConnector = /[@&/+]|\b(?:AT|OPP|OPPOSITE|NEAR)\b/.test(s);
   if (!hasConnector) {
     const dashPair = /^(.+?)\s+[-–—]\s+(.+)$/.exec(s);
     if (dashPair) {
@@ -114,7 +122,7 @@ export function normalizeTtcStopText(raw: string): string {
           rhs,
         );
       const isStreetRhs =
-        /\b(?:ST|STREET|AVE|AVENUE|RD|ROAD|BLVD|BOULEVARD|DR|DRIVE|CRES|CRESCENT|CRT|COURT|PL|PLACE|PKWY|PKY|PARKWAY|TERR|TERRACE|GDNS|GARDENS|SQ|SQUARE|WAY|LANE|TRAIL|GATE|CIR|CIRCLE|LINE)(?:\s+(?:N|S|E|W|NORTH|SOUTH|EAST|WEST))?\.?$/.test(
+        /\b(?:ST|STREET|AVE|AV|AVENUE|RD|ROAD|BLVD|BOULEVARD|DR|DRIVE|CRES|CRESCENT|CRT|COURT|PL|PLACE|PKWY|PKY|PARKWAY|TERR|TERRACE|GDNS|GARDENS|SQ|SQUARE|WAY|LANE|TRAIL|GATE|CIR|CIRCLE|LINE)(?:\s+(?:N|S|E|W|NORTH|SOUTH|EAST|WEST))?\.?$/.test(
           rhs,
         );
       if (isStreetRhs && !isFacilityRhs) {
@@ -143,16 +151,17 @@ export function normalizeTtcStopText(raw: string): string {
   s = s.replace(/\bNORTH\b/g, 'N');
   s = s.replace(/\bSOUTH\b/g, 'S');
   // Normalize connectors between street names
-  s = s.replace(/\s*[@&/]\s*/g, ' AT ');
+  s = s.replace(/\s*[@&/+]\s*/g, ' AT ');
   s = s.replace(/([A-Z])\s+AND\s+(?=[A-Z])/g, '$1 AT ');
   s = s.replace(/\bN\s+OF\b/g, 'NORTH OF');
   s = s.replace(/\bS\s+OF\b/g, 'SOUTH OF');
   s = s.replace(/\bE\s+OF\b/g, 'EAST OF');
   s = s.replace(/\bW\s+OF\b/g, 'WEST OF');
   s = s.replace(/\bOPPOSITE\b/g, 'OPP');
+  s = s.replace(/\bHWY\b/g, 'HIGHWAY');
   // Normalize street type abbreviations
   s = s.replace(/\bSTREET\b/g, 'ST');
-  s = s.replace(/\bAVENUE\b/g, 'AVE');
+  s = s.replace(/\b(?:AVENUE|AV)\b/g, 'AVE');
   s = s.replace(/\bBOULEVARD\b/g, 'BLVD');
   s = s.replace(/\bROAD\b/g, 'RD');
   s = s.replace(/\bDRIVE\b/g, 'DR');

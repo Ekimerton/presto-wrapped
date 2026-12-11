@@ -1519,7 +1519,7 @@ describe('wrappedStats', () => {
       count: 2,
     });
 
-    // Standalone Finch Station Bus Terminal with no corroborating corridor tap does not fabricate a random route
+    // Standalone Finch Station Bus Terminal with no corroborating corridor tap falls back to the stop name rather than hiding the ride
     const finchOnly = computeWrappedSummary(
       [
         makeEvent({
@@ -1532,7 +1532,14 @@ describe('wrappedStats', () => {
       'year:2026',
       easternWallClockToDate(2026, 12, 4, 12, 0),
     );
-    expect(finchOnly.topBusRoutes).toEqual([]);
+    expect(finchOnly.topBusRoutes).toEqual([
+      expect.objectContaining({
+        label: 'FINCH STATION BUS TERMINAL',
+        sublabel: 'Toronto Transit Commission',
+        count: 1,
+        isFallback: true,
+      }),
+    ]);
   });
 
   it('detects Suburb Commuter (GO paired & MiWay+TTC), Reverse Commuter, Campus Commuter, and Cross-Town Commuter', () => {
@@ -2152,13 +2159,185 @@ describe('wrappedStats', () => {
     );
 
     const yrtBramptonLabels = yrtBramptonSummary.topBusRoutes.map((r) => r.label);
-    expect(yrtBramptonLabels).toContain('24 WOODBINE');
-    expect(yrtBramptonLabels.some((l) => l.toUpperCase() === 'VIVA BLUE')).toBe(
-      true,
-    );
+    expect(yrtBramptonLabels).toContain('2 MILLIKEN');
+    expect(
+      yrtBramptonLabels.some((l) => l.toUpperCase() === 'VIVA BLUE'),
+    ).toBe(true);
     expect(
       yrtBramptonLabels.some((l) => l === '501 ZÜM QUEEN' || l === '1 QUEEN'),
     ).toBe(true);
+
+    const markhamSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'yrt-markham-1827',
+          time: localIso(2026, 6, 4, 11, 0),
+          agency: 'York Region Transit',
+          location: 'MARKVILLE MALL STOP # 1827',
+        }),
+        makeEvent({
+          id: 'yrt-markham-14th',
+          time: localIso(2026, 6, 4, 12, 0),
+          agency: 'York Region Transit',
+          location: '14TH AV / WARDEN AV',
+        }),
+        makeEvent({
+          id: 'yrt-markham-buroak',
+          time: localIso(2026, 6, 4, 13, 0),
+          agency: 'York Region Transit',
+          location: 'BUR OAK AV / MARKHAM RD',
+        }),
+        makeEvent({
+          id: 'yrt-markham-woodbine',
+          time: localIso(2026, 6, 4, 14, 0),
+          agency: 'York Region Transit',
+          location: 'WOODBINE AVE / 16TH AVE',
+        }),
+        makeEvent({
+          id: 'yrt-markham-hwy7',
+          time: localIso(2026, 6, 4, 15, 0),
+          agency: 'York Region Transit',
+          location: 'HWY 7 / MAIN MARKHAM',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(markhamSummary.topBusRoutes).toHaveLength(5);
+    expect(new Set(markhamSummary.topBusRoutes.map((r) => r.label))).toEqual(
+      new Set([
+        '40 UNIONVILLE',
+        '14 14TH AVENUE',
+        '18 BUR OAK',
+        '24 WOODBINE',
+        'Viva Purple',
+      ]),
+    );
+
+    const yrtBramptonAll = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'yrt-raw-014',
+          time: localIso(2026, 6, 6, 9, 0),
+          agency: 'York Region Transit',
+          location: 'York Region Transit',
+          route: '014',
+        }),
+        makeEvent({
+          id: 'yrt-raw-002',
+          time: localIso(2026, 6, 6, 10, 0),
+          agency: 'York Region Transit',
+          location: 'York Region Transit',
+          route: '002',
+        }),
+        makeEvent({
+          id: 'yrt-raw-purple',
+          time: localIso(2026, 6, 6, 11, 0),
+          agency: 'YRT / Viva',
+          location: 'YRT / Viva',
+          route: 'purple',
+        }),
+        makeEvent({
+          id: 'drt-1',
+          time: localIso(2026, 6, 7, 10, 0),
+          agency: 'Durham Region Transit',
+          location: 'ADELAIDE AT KING',
+        }),
+        makeEvent({
+          id: 'oak-1',
+          time: localIso(2026, 6, 8, 10, 0),
+          agency: 'Oakville Transit',
+          location: '16 MILE AT DUNDAS',
+        }),
+        makeEvent({
+          id: 'burl-1',
+          time: localIso(2026, 6, 9, 10, 0),
+          agency: 'Burlington Transit',
+          location: 'AUGUSTINE AT UPPER MIDDLE',
+        }),
+        makeEvent({
+          id: 'hsr-1',
+          time: localIso(2026, 6, 10, 10, 0),
+          agency: 'Hamilton Street Railway',
+          location: 'ABERDEEN at DUNDURN',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+
+    // Check explicit bare code expansion + DRT / Oakville / Burlington / HSR
+    const explicitSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'exp-014',
+          time: localIso(2026, 6, 6, 9, 0),
+          agency: 'York Region Transit',
+          location: 'York Region Transit',
+          route: '014',
+        }),
+        makeEvent({
+          id: 'exp-002',
+          time: localIso(2026, 6, 6, 10, 0),
+          agency: 'York Region Transit',
+          location: 'York Region Transit',
+          route: '002',
+        }),
+        makeEvent({
+          id: 'exp-purple',
+          time: localIso(2026, 6, 6, 11, 0),
+          agency: 'YRT / Viva',
+          location: 'YRT / Viva',
+          route: 'purple',
+        }),
+        makeEvent({
+          id: 'exp-drt',
+          time: localIso(2026, 6, 7, 10, 0),
+          agency: 'Durham Region Transit',
+          location: 'ADELAIDE AT KING',
+        }),
+        makeEvent({
+          id: 'exp-oak',
+          time: localIso(2026, 6, 8, 10, 0),
+          agency: 'Oakville Transit',
+          location: '16 MILE AT DUNDAS',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(explicitSummary.topBusRoutes.map((r) => r.label)).toEqual([
+      '14 14TH AVENUE',
+      '2 MILLIKEN',
+      'Viva Purple',
+      'Route 405',
+      '37 GLENORCHY',
+    ]);
+
+    const burlHsrLabels = yrtBramptonAll.topBusRoutes.map((r) => r.label);
+    expect(burlHsrLabels.length).toBe(5);
+    const hamiltonBurlSummary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'burl-only',
+          time: localIso(2026, 6, 9, 10, 0),
+          agency: 'Burlington Transit',
+          location: 'AUGUSTINE AT UPPER MIDDLE',
+        }),
+        makeEvent({
+          id: 'hsr-only',
+          time: localIso(2026, 6, 10, 10, 0),
+          agency: 'Hamilton Street Railway',
+          location: 'ABERDEEN at DUNDURN',
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+    expect(hamiltonBurlSummary.topBusRoutes.map((r) => r.label)).toEqual([
+      '12 UPPER MIDDLE',
+      '6 ABERDEEN',
+    ]);
   });
 
   it('computes 50-80% Regular and <50% Mode Hopper secondary personas alongside primary City Hopper zones', () => {
@@ -2340,5 +2519,95 @@ describe('wrappedStats', () => {
     expect(modeHopper.secondaryPersona.title).toBe('Mode Hopper');
     expect(modeHopper.secondaryPersona.summary).toContain('40% subway');
   });
+
+  it('never hides unresolved bus or streetcar rides and falls back to stop name, Stop #<id>, location, or agency', () => {
+    const refNow = easternWallClockToDate(2026, 12, 4, 12, 0);
+
+    const summary = computeWrappedSummary(
+      [
+        makeEvent({
+          id: 'known-ttc-bus',
+          time: localIso(2026, 6, 1, 9, 0),
+          agency: 'Toronto Transit Commission',
+          location: '29 DUFFERIN',
+          route: '29 DUFFERIN',
+        }),
+        ...[0, 1, 2, 3, 4].map((i) =>
+          makeEvent({
+            id: `yrt-generic-${i}`,
+            time: localIso(2026, 6, 2 + i, 10, 0),
+            agency: 'York Region Transit',
+            location: 'York Region Transit',
+            route: null,
+          }),
+        ),
+        ...[0, 1, 2].map((i) =>
+          makeEvent({
+            id: `yrt-unknown-stop-${i}`,
+            time: localIso(2026, 6, 10 + i, 11, 0),
+            agency: 'York Region Transit',
+            location: 'MARKHAM CIVIC CENTRE',
+            route: null,
+          }),
+        ),
+        ...[0, 1].map((i) =>
+          makeEvent({
+            id: `yrt-stop-id-${i}`,
+            time: localIso(2026, 6, 15 + i, 12, 0),
+            agency: 'York Region Transit',
+            location: 'York Region Transit',
+            route: null,
+            rawDetails: { 'deviceInfo.deviceTopology.locationId': '99999' },
+          }),
+        ),
+        makeEvent({
+          id: 'sc-unresolved',
+          time: localIso(2026, 6, 18, 13, 0),
+          agency: 'Toronto Transit Commission',
+          location: 'Toronto Transit Commission',
+          route: null,
+          rawDetails: { 'deviceInfo.deviceTopology.vehicleId': '4510' },
+        }),
+      ],
+      'year:2026',
+      refNow,
+    );
+
+    expect(summary.topBusRoutes).toEqual([
+      expect.objectContaining({
+        label: 'York Region Transit',
+        count: 5,
+        isFallback: true,
+      }),
+      expect.objectContaining({
+        label: 'MARKHAM CIVIC CENTRE',
+        sublabel: 'York Region Transit',
+        count: 3,
+        isFallback: true,
+      }),
+      expect.objectContaining({
+        label: 'Stop #99999 (York Region Transit)',
+        count: 2,
+        isFallback: true,
+      }),
+      expect.objectContaining({
+        label: '29 DUFFERIN',
+        sublabel: 'Toronto Transit Commission',
+        count: 1,
+      }),
+    ]);
+    expect(summary.topBusRoutes[0]?.sublabel).toBeUndefined();
+    expect(summary.topBusRoutes[2]?.sublabel).toBeUndefined();
+    expect(summary.topBusRoutes[3]?.isFallback).toBeUndefined();
+
+    expect(summary.topStreetcarRoutes).toEqual([
+      expect.objectContaining({
+        label: 'TTC Streetcar',
+        count: 1,
+        isFallback: true,
+      }),
+    ]);
+  });
 });
+
 
