@@ -3,6 +3,7 @@ import {
   clearStopLookupCacheForTests,
   handleHealthRequest,
   handleSyncRequest,
+  type StopCatalogStore,
 } from './prestoSync.ts';
 
 beforeEach(() => {
@@ -3896,4 +3897,568 @@ describe('handleSyncRequest', () => {
     ]);
   });
 });
+
+describe('shared global stop catalog (StopCatalogStore)', () => {
+  function createMockStopCatalogStore() {
+    const kv = new Map<string, string>();
+    const gets: string[] = [];
+    const puts: Array<{ key: string; value: string }> = [];
+    const store: StopCatalogStore = {
+      async get(key) {
+        gets.push(key);
+        return kv.get(key) ?? null;
+      },
+      async put(key, value) {
+        puts.push({ key, value });
+        kv.set(key, value);
+      },
+    };
+    return { kv, gets, puts, store };
+  }
+
+  function makeB2cFetch(
+    emailTag: string,
+    cardFpan: string,
+    handlers: {
+      onGetEvents: () => Response | Promise<Response>;
+      onGetUsages?: () => Response | Promise<Response>;
+      onGetTransactions?: () => Response | Promise<Response>;
+      onQueryDomainValues?: (
+        url: string,
+        queryKey: string | undefined,
+      ) => Response | Promise<Response>;
+      onGetDomainValues?: (
+        domainId: number | undefined,
+        ids: number[],
+      ) => Response | Promise<Response>;
+    },
+  ) {
+    const accessToken = makeFakeJwt({
+      medias: [JSON.stringify({ mediaId: `dpan-${emailTag}` })],
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    const enrichmentCalls: string[] = [];
+
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+
+      if (url.includes('/oauth2/v2.0/authorize')) {
+        return new Response(
+          `<html><script>var SETTINGS = {"transId":"StateProperties=tx-${emailTag}","hosts":{"policy":"B2C_1A_Mobile_Signinup"},"csrf":"csrf-${emailTag}"};</script></html>`,
+          {
+            status: 200,
+            headers: [
+              ['Content-Type', 'text/html'],
+              ['Set-Cookie', `x-ms-cpim-trans=tx-${emailTag}; Path=/; HttpOnly`],
+            ],
+          },
+        );
+      }
+      if (url.includes('/SelfAsserted')) {
+        return new Response(JSON.stringify({ status: '200' }), {
+          status: 200,
+          headers: [['Content-Type', 'application/json']],
+        });
+      }
+      if (url.includes('/CombinedSigninAndSignup/confirmed')) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: `msauth://com.metrolinx.presto.android.consumerapp/uM0KHYczyyjCulP7q1d83n4icUM%3D?code=code-${emailTag}&state=s1`,
+          },
+        });
+      }
+      if (url.includes('/oauth2/v2.0/token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: accessToken,
+            token_type: 'Bearer',
+            expires_in: 3600,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/v3/media/get')) {
+        return new Response(
+          JSON.stringify({
+            mediaList: [
+              {
+                mediaInfo: {
+                  dpan: `dpan-${emailTag}`,
+                  fpan: cardFpan,
+                  visibleCardNumber: cardFpan,
+                  mediaStatus: 'ACTIVE',
+                  mediaType: 'CRDNC',
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/v3/media/getEvents')) {
+        return handlers.onGetEvents();
+      }
+      if (url.includes('/getUsages')) {
+        enrichmentCalls.push(url);
+        return handlers.onGetUsages
+          ? handlers.onGetUsages()
+          : new Response(JSON.stringify({ usages: [] }), { status: 200 });
+      }
+      if (url.includes('/getTransactions')) {
+        enrichmentCalls.push(url);
+        return handlers.onGetTransactions
+          ? handlers.onGetTransactions()
+          : new Response(JSON.stringify({ transactions: [] }), { status: 200 });
+      }
+      if (url.includes('/domain/queryDomainValues')) {
+        enrichmentCalls.push(url);
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          queryKey?: string;
+        };
+        return handlers.onQueryDomainValues
+          ? handlers.onQueryDomainValues(url, body.queryKey)
+          : new Response(JSON.stringify({ domainValues: [] }), { status: 200 });
+      }
+      if (url.includes('/domain/getDomainValues')) {
+        enrichmentCalls.push(url);
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          domainId?: number;
+          domainValueIds?: number[];
+          ids?: number[];
+        };
+        const ids = body.domainValueIds ?? body.ids ?? [];
+        return handlers.onGetDomainValues
+          ? handlers.onGetDomainValues(body.domainId, ids)
+          : new Response(JSON.stringify({ domainValues: [] }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    return { fetchImpl, enrichmentCalls };
+  }
+
+  it('populates KV from User 1, reuses across cold isolate for User 2 without enrichment calls or extra KV writes, and stores no PII', async () => {
+    const mockKv = createMockStopCatalogStore();
+    const waitUntilPromises: Array<Promise<unknown>> = [];
+
+    // User 1 discovers TTC subway (STOPS_11), TTC bus (getDomainValues), MiWay (same-event), and GO (STOPS_1)
+    const user1 = makeB2cFetch('u1', '31240100001111001', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T09:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2000,
+                serviceProviderId: 11,
+                locationId: 18511,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T09:30:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1670,
+                serviceProviderId: 11,
+                locationId: 24912,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T10:00:00Z',
+                tripPrice: 340,
+                newEpurseBalance: 1330,
+                serviceProviderId: 6,
+                deviceInfo: { deviceTopology: { locationId: 4021 } },
+                locationName: 'BURNHAMTHORPE RD AT HURONTARIO ST',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T11:00:00Z',
+                tripPrice: 560,
+                newEpurseBalance: 770,
+                serviceProviderId: 1,
+                tapOnLocationId: 31,
+                tapOffLocationId: 1,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      onQueryDomainValues: (url, queryKey) => {
+        if (
+          url.includes('api-prod.prestoprod.net') &&
+          queryKey === 'STOPS_1'
+        ) {
+          return new Response(
+            JSON.stringify({
+              domainValues: [
+                {
+                  domainValueId: 31,
+                  value: 31,
+                  enLabel: 'Mississauga-Lisgar GO',
+                },
+                {
+                  domainValueId: 1,
+                  value: 1,
+                  enLabel: 'Union Station GO',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (
+          url.includes('atscustomerciam.prestoprod.net') &&
+          queryKey === 'STOPS_11'
+        ) {
+          return new Response(
+            JSON.stringify({
+              domainValues: [
+                {
+                  domainValueId: 18511,
+                  value: 18511,
+                  enLabel: 'ST GEORGE STATION',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ domainValues: [] }), { status: 200 });
+      },
+      onGetDomainValues: (domainId, ids) => {
+        if (domainId === 50 && ids.includes(24912)) {
+          return new Response(
+            JSON.stringify({
+              domainValues: [
+                {
+                  domainValueId: 24912,
+                  value: 24912,
+                  enLabel: 'DUFFERIN ST AT QUEEN ST W',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ domainValues: [] }), { status: 200 });
+      },
+    });
+
+    const res1 = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'user1-secret@example.com',
+        password: 'super-secret-password-u1',
+      }),
+      user1.fetchImpl,
+      {
+        stopCatalog: mockKv.store,
+        waitUntil: (p) => {
+          waitUntilPromises.push(p);
+        },
+      },
+    );
+    expect(res1.status).toBe(200);
+    expect(waitUntilPromises.length).toBeGreaterThan(0);
+    await Promise.all(waitUntilPromises);
+
+    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:11') ?? '{}')).toEqual({
+      '18511': 'ST GEORGE STATION',
+      '24912': 'DUFFERIN ST AT QUEEN ST W',
+    });
+    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:6') ?? '{}')).toEqual({
+      '4021': 'BURNHAMTHORPE RD AT HURONTARIO ST',
+    });
+    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:1') ?? '{}')).toEqual({
+      '1': 'Union Station GO',
+      '31': 'Mississauga-Lisgar GO',
+    });
+
+    // Zero PII invariant across all persisted KV entries
+    const serializedKv = Array.from(mockKv.kv.entries()).map(
+      ([k, v]) => `${k}:${v}`,
+    ).join('\n');
+    expect(serializedKv).not.toContain('user1-secret');
+    expect(serializedKv).not.toContain('super-secret-password');
+    expect(serializedKv).not.toContain('dpan-u1');
+    expect(serializedKv).not.toContain('31240100001111001');
+    expect(serializedKv).not.toContain('2026-12-04');
+
+    // Simulate a cold Worker isolate: clear all in-memory stop caches, keep only mockKv
+    clearStopLookupCacheForTests();
+    const putsBeforeUser2 = mockKv.puts.length;
+
+    const user2 = makeB2cFetch('u2', '31240100002222002', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 3000,
+                serviceProviderId: 11,
+                locationId: 18511,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T08:30:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2670,
+                serviceProviderId: 11,
+                locationId: 24912,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T09:00:00Z',
+                tripPrice: 340,
+                newEpurseBalance: 2330,
+                serviceProviderId: 6,
+                locationId: 4021,
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T09:30:00Z',
+                tripPrice: 560,
+                newEpurseBalance: 1770,
+                serviceProviderId: 1,
+                tapOnLocationId: 31,
+                tapOffLocationId: 1,
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
+
+    const res2 = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'user2@example.com',
+        password: 'password222',
+      }),
+      user2.fetchImpl,
+      { stopCatalog: mockKv.store },
+    );
+    expect(res2.status).toBe(200);
+    const data2 = (await res2.json()) as {
+      events: Array<{ location: string }>;
+    };
+    expect(data2.events.map((e) => e.location)).toEqual([
+      'Mississauga-Lisgar GO → Union Station GO',
+      'BURNHAMTHORPE RD AT HURONTARIO ST',
+      'DUFFERIN ST AT QUEEN ST W',
+      'ST GEORGE STATION',
+    ]);
+    // 0 upstream enrichment requests and 0 KV puts on cache hit
+    expect(user2.enrichmentCalls).toEqual([]);
+    expect(mockKv.puts.length).toBe(putsBeforeUser2);
+  });
+
+  it('persists exact usage matches to shared KV but never persists fuzzy lagged matches', async () => {
+    const mockKv = createMockStopCatalogStore();
+    const syncRun = makeB2cFetch('fuzzy', '31240100003333003', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              // 2-min lagged fuzzy match -> enriches locally only, never written to KV
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T16:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1280,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 91001 } },
+              },
+              // Exact timestamp match -> written to shared KV
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T18:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 950,
+                serviceProviderId: 11,
+                deviceInfo: { deviceTopology: { locationId: 91002 } },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      onGetUsages: () =>
+        new Response(
+          JSON.stringify({
+            usages: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T16:02:00Z',
+                amount: -330,
+                serviceProviderId: 11,
+                locationName: 'FUZZY LAGGED STOP',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-03T18:00:00Z',
+                amount: -330,
+                serviceProviderId: 11,
+                locationName: 'EXACT USAGE STOP',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
+
+    const res = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'fuzzy@example.com',
+        password: 'password123',
+      }),
+      syncRun.fetchImpl,
+      { stopCatalog: mockKv.store },
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      events: Array<{ location: string }>;
+    };
+    expect(data.events.map((e) => e.location)).toEqual([
+      'EXACT USAGE STOP',
+      'FUZZY LAGGED STOP',
+    ]);
+
+    const ttcBucket = JSON.parse(
+      mockKv.kv.get('stops:v1:sp:11') ?? '{}',
+    ) as Record<string, string>;
+    expect(ttcBucket['91002']).toBe('EXACT USAGE STOP');
+    expect(ttcBucket['91001']).toBeUndefined();
+  });
+
+  it('rejects generic, paired-arrow, PII-like, and Retailer labels from KV and degrades gracefully on KV failures', async () => {
+    const mockKv = createMockStopCatalogStore();
+    const sanitizeRun = makeB2cFetch('san', '31240100004444004', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T08:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 2000,
+                serviceProviderId: 11,
+                locationId: 55001,
+                locationName: 'VALID TTC STOP',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T08:10:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1670,
+                serviceProviderId: 11,
+                locationId: 55002,
+                locationName: 'Station A → Station B',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T08:20:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1340,
+                serviceProviderId: 11,
+                locationId: 55003,
+                locationName: 'private@example.com',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T08:30:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1010,
+                serviceProviderId: 11,
+                locationId: 55004,
+                locationName: 'Card 123456789012',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T08:40:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 680,
+                serviceProviderId: 11,
+                locationId: 55005,
+                locationName: 'Tap On',
+              },
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-04T08:50:00Z',
+                tripPrice: 500,
+                newEpurseBalance: 180,
+                serviceProviderId: 15,
+                locationId: 55006,
+                locationName: 'SHOPPERS DRUG MART',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
+
+    const sanRes = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'san@example.com',
+        password: 'password123',
+      }),
+      sanitizeRun.fetchImpl,
+      { stopCatalog: mockKv.store },
+    );
+    expect(sanRes.status).toBe(200);
+    expect(JSON.parse(mockKv.kv.get('stops:v1:sp:11') ?? '{}')).toEqual({
+      '55001': 'VALID TTC STOP',
+    });
+    expect(mockKv.kv.has('stops:v1:sp:15')).toBe(false);
+
+    // KV errors in get() / put() must never abort a user's sync
+    clearStopLookupCacheForTests();
+    const brokenStore: StopCatalogStore = {
+      async get() {
+        throw new Error('KV read timeout');
+      },
+      async put() {
+        throw new Error('KV write quota exceeded');
+      },
+    };
+    const resilientRun = makeB2cFetch('resilient', '31240100005555005', {
+      onGetEvents: () =>
+        new Response(
+          JSON.stringify({
+            events: [
+              {
+                discriminator: 'Usage',
+                tapTime: '2026-12-05T10:00:00Z',
+                tripPrice: 330,
+                newEpurseBalance: 1500,
+                serviceProviderId: 11,
+                locationId: 66001,
+                locationName: 'SPADINA STATION',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+    });
+
+    const resBroken = await handleSyncRequest(
+      makeSyncPostRequest({
+        email: 'resilient@example.com',
+        password: 'password123',
+      }),
+      resilientRun.fetchImpl,
+      { stopCatalog: brokenStore },
+    );
+    expect(resBroken.status).toBe(200);
+    const dataBroken = (await resBroken.json()) as {
+      events: Array<{ location: string }>;
+    };
+    expect(dataBroken.events[0]?.location).toBe('SPADINA STATION');
+  });
+});
+
 

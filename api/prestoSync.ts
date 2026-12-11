@@ -6,6 +6,21 @@ import type {
   SyncResponse,
   TapPhase,
 } from '../src/types.ts';
+import {
+  ALLOWED_CATALOG_PROVIDER_IDS,
+  clearSharedStopCatalogMemoryForTests,
+  DOMAIN_CATALOG_KEY,
+  getAgencyCatalogKey,
+  getCatalogBucketCacheAgeMs,
+  isValidCatalogStopId,
+  L1_REFRESH_COOLDOWN_MS,
+  loadSharedStopCatalogMaps,
+  persistSharedStopCatalogUpdates,
+  sanitizeCatalogStopLabel,
+  type StopCatalogStore,
+} from './prestoStopCatalog.ts';
+
+export type { StopCatalogStore };
 
 const B2C_BASE = 'https://prestocardprodb2c.b2clogin.com/b2cprestocard.net';
 const POLICY = 'B2C_1A_MOBILE_SIGNINUP';
@@ -73,6 +88,7 @@ const stopLookupCache = new Map<string, Map<number, string>>();
 
 export function clearStopLookupCacheForTests(): void {
   stopLookupCache.clear();
+  clearSharedStopCatalogMemoryForTests();
 }
 
 const SERVICE_PROVIDER_NAMES: Record<number, string> = {
@@ -1515,9 +1531,15 @@ interface SyncCoreResult {
   extraHeaders?: Record<string, string>;
 }
 
+export interface SyncRequestOptions {
+  stopCatalog?: StopCatalogStore;
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
+
 export async function handleSyncRequest(
   request: Request,
   fetchImpl: typeof fetch = fetch,
+  options?: SyncRequestOptions,
 ): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return optionsResponse();
@@ -1580,6 +1602,8 @@ export async function handleSyncRequest(
       maxEventsPerCard,
       pageSize,
       fetchImpl,
+      stopCatalog: options?.stopCatalog,
+      waitUntil: options?.waitUntil,
     });
     return jsonResponse(result.body, result.status, result.extraHeaders);
   }
@@ -1611,6 +1635,8 @@ export async function handleSyncRequest(
           maxEventsPerCard,
           pageSize,
           fetchImpl,
+          stopCatalog: options?.stopCatalog,
+          waitUntil: options?.waitUntil,
           onProgress: (ev) => {
             sendLine({ type: 'progress', ...ev });
           },
@@ -1674,10 +1700,112 @@ async function runSyncCore(params: {
   pageSize: number;
   fetchImpl: typeof fetch;
   onProgress?: (ev: SyncProgressEvent) => void;
+  stopCatalog?: StopCatalogStore;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<SyncCoreResult> {
-  const { email, password, maxEventsPerCard, pageSize, fetchImpl, onProgress } =
-    params;
+  const {
+    email,
+    password,
+    maxEventsPerCard,
+    pageSize,
+    fetchImpl,
+    onProgress,
+    stopCatalog,
+    waitUntil,
+  } = params;
   const syncStartedAt = Date.now();
+  const discoveredBySp = new Map<number, Map<number, string>>();
+  const discoveredDomain = new Map<number, string>();
+  const authoritativeOverrideSpIds = new Set<number>();
+  let authoritativeDomainOverride = false;
+
+  const recordSharedStop = (
+    spId: number | null,
+    agency: string,
+    stopId: number | null,
+    rawLabel: string | null | undefined,
+    source: 'domain' | 'exact-match' | 'event',
+  ) => {
+    if (stopId === null || !isValidCatalogStopId(stopId) || !rawLabel) return;
+    const resolvedSpId =
+      spId ?? AGENCY_NAME_TO_PROVIDER_ID[agency.trim().toLowerCase()] ?? null;
+    if (resolvedSpId !== null) {
+      if (!ALLOWED_CATALOG_PROVIDER_IDS.has(resolvedSpId)) return;
+      const effectiveAgency =
+        agency || SERVICE_PROVIDER_NAMES[resolvedSpId] || '';
+      const clean = sanitizeCatalogStopLabel(
+        rawLabel,
+        effectiveAgency,
+        isGenericLocationLabel,
+      );
+      if (!clean) return;
+      let spMap = discoveredBySp.get(resolvedSpId);
+      if (!spMap) {
+        spMap = new Map<number, string>();
+        discoveredBySp.set(resolvedSpId, spMap);
+      }
+      if (source === 'domain') {
+        authoritativeOverrideSpIds.add(resolvedSpId);
+        spMap.set(stopId, clean);
+      } else if (!spMap.has(stopId)) {
+        spMap.set(stopId, clean);
+      }
+      return;
+    }
+
+    if (source === 'domain') {
+      const clean = sanitizeCatalogStopLabel(
+        rawLabel,
+        agency,
+        isGenericLocationLabel,
+      );
+      if (!clean) return;
+      authoritativeDomainOverride = true;
+      discoveredDomain.set(stopId, clean);
+    }
+  };
+
+  const captureBundleOwnStops = (b: NormalizedEventBundle) => {
+    const ev = b.event;
+    if (ev.category !== 'ride' && ev.category !== 'transfer') return;
+    if (b.tapOnStopId !== null && ev.tapOnLocation) {
+      recordSharedStop(
+        b.serviceProviderId,
+        ev.agency,
+        b.tapOnStopId,
+        ev.tapOnLocation,
+        'event',
+      );
+    }
+    if (b.tapOffStopId !== null && ev.tapOffLocation) {
+      recordSharedStop(
+        b.serviceProviderId,
+        ev.agency,
+        b.tapOffStopId,
+        ev.tapOffLocation,
+        'event',
+      );
+    }
+    if (b.singleStopId !== null) {
+      const singleLabel =
+        ev.tapPhase === 'tap-off'
+          ? ev.tapOffLocation
+          : ev.tapOnLocation ||
+            ev.tapOffLocation ||
+            (!isGenericLocationLabel(ev.location, ev.agency)
+              ? ev.location
+              : null);
+      if (singleLabel) {
+        recordSharedStop(
+          b.serviceProviderId,
+          ev.agency,
+          b.singleStopId,
+          singleLabel,
+          'event',
+        );
+      }
+    }
+  };
 
   const { verifier, challenge } = await createPkcePair();
   const cookies = new Map<string, string>();
@@ -2645,6 +2773,10 @@ async function runSyncCore(params: {
       const map = parseDomainStopMap(data);
       if (map.size > 0) {
         stopLookupCache.set(queryKey, map);
+        const targetSpId = queryKey.endsWith('_14') ? 14 : 1;
+        for (const [k, v] of map.entries()) {
+          recordSharedStop(targetSpId, '', k, v, 'domain');
+        }
       }
       return map;
     } catch {
@@ -2690,6 +2822,9 @@ async function runSyncCore(params: {
         diags.push(`${label}: ${res.status} (${map.size} stops)`);
         if (map.size > 0) {
           stopLookupCache.set(cacheKey, map);
+          for (const [k, v] of map.entries()) {
+            recordSharedStop(spId, '', k, v, 'domain');
+          }
           return { map, diagnostics: diags };
         }
       } catch {
@@ -3186,6 +3321,203 @@ async function runSyncCore(params: {
     let cardBundles = Array.from(collectedMap.values());
     const diagnostics: string[] = [];
 
+    const applyStopMapsToCardBundles = (maps: {
+      goStops?: Map<number, string>;
+      upStops?: Map<number, string>;
+      spStops?: Map<number, Map<number, string>>;
+      domainStops?: Map<number, string>;
+    }) => {
+      const { goStops, upStops, spStops, domainStops } = maps;
+      cardBundles = cardBundles.map((b) => {
+        const ev = b.event;
+        const spId =
+          b.serviceProviderId ??
+          AGENCY_NAME_TO_PROVIDER_ID[ev.agency.trim().toLowerCase()] ??
+          null;
+        const spMap = spId !== null ? spStops?.get(spId) : undefined;
+        const spGoMap = spStops?.get(1);
+        const spUpMap = spStops?.get(14);
+
+        const resolveId = (stopId: number | null): string | null => {
+          if (stopId === null) return null;
+          if (ev.agency === 'UP Express') {
+            return (
+              upStops?.get(stopId) ??
+              spUpMap?.get(stopId) ??
+              spMap?.get(stopId) ??
+              domainStops?.get(stopId) ??
+              goStops?.get(stopId) ??
+              spGoMap?.get(stopId) ??
+              null
+            );
+          }
+          if (ev.agency === 'GO Transit') {
+            return (
+              goStops?.get(stopId) ??
+              spGoMap?.get(stopId) ??
+              spMap?.get(stopId) ??
+              domainStops?.get(stopId) ??
+              upStops?.get(stopId) ??
+              spUpMap?.get(stopId) ??
+              null
+            );
+          }
+          if (spId !== null) {
+            return spMap?.get(stopId) ?? domainStops?.get(stopId) ?? null;
+          }
+          return (
+            domainStops?.get(stopId) ??
+            goStops?.get(stopId) ??
+            spGoMap?.get(stopId) ??
+            upStops?.get(stopId) ??
+            spUpMap?.get(stopId) ??
+            null
+          );
+        };
+
+        let tapOn = ev.tapOnLocation || resolveId(b.tapOnStopId);
+        let tapOff = ev.tapOffLocation || resolveId(b.tapOffStopId);
+        if (!tapOn && !tapOff && b.singleStopId !== null) {
+          const singleResolved = resolveId(b.singleStopId);
+          if (singleResolved) {
+            if (ev.tapPhase === 'tap-off') {
+              tapOff = singleResolved;
+            } else {
+              tapOn = singleResolved;
+            }
+          }
+        }
+
+        const tapPhase: TapPhase | null =
+          tapOn && tapOff
+            ? 'trip'
+            : ev.tapPhase || (tapOff ? 'tap-off' : tapOn ? 'tap-on' : null);
+        const locationText =
+          tapOn && tapOff
+            ? `${tapOn} → ${tapOff}`
+            : !isGenericLocationLabel(ev.location, ev.agency)
+              ? ev.location
+              : tapOn || tapOff || ev.location;
+
+        return {
+          ...b,
+          event: {
+            ...ev,
+            location: locationText,
+            tapOnLocation: tapOn,
+            tapOffLocation: tapOff,
+            tapPhase,
+          },
+        };
+      });
+    };
+
+    // Capture Source 4 (same-event raw stopId + label) from initial getEvents payloads
+    for (const b of cardBundles) {
+      captureBundleOwnStops(b);
+    }
+
+    // Step 0: Resolve missing numeric stop IDs from the shared global stop catalog before enrichment
+    const collectCatalogSpIds = (): Set<number> => {
+      const spIds = new Set<number>();
+      for (const b of cardBundles) {
+        const ev = b.event;
+        const missingStopId =
+          (!ev.tapOnLocation && b.tapOnStopId !== null) ||
+          (!ev.tapOffLocation && b.tapOffStopId !== null) ||
+          (!ev.tapOnLocation && !ev.tapOffLocation && b.singleStopId !== null);
+        if (!missingStopId) continue;
+
+        const spId =
+          b.serviceProviderId ??
+          AGENCY_NAME_TO_PROVIDER_ID[ev.agency.trim().toLowerCase()] ??
+          null;
+        if (spId !== null && ALLOWED_CATALOG_PROVIDER_IDS.has(spId)) {
+          spIds.add(spId);
+        }
+        if (ev.agency === 'GO Transit' || ev.agency === 'PRESTO') {
+          spIds.add(1);
+        }
+        if (ev.agency === 'UP Express' || ev.agency === 'PRESTO') {
+          spIds.add(14);
+        }
+      }
+      return spIds;
+    };
+
+    const initialCatalogSpIds = collectCatalogSpIds();
+    if (initialCatalogSpIds.size > 0) {
+      const sharedCatalog = await loadSharedStopCatalogMaps(
+        stopCatalog,
+        Array.from(initialCatalogSpIds),
+        { includeDomain: true },
+      );
+
+      // Overlay any already-warm in-memory domain maps from stopLookupCache without network calls
+      const combinedSpStops = new Map<number, Map<number, string>>();
+      for (const [spId, map] of sharedCatalog.bySp.entries()) {
+        combinedSpStops.set(spId, new Map(map));
+      }
+      const mergeWarmCacheKey = (spId: number, cacheKey: string) => {
+        const warm = stopLookupCache.get(cacheKey);
+        if (!warm || warm.size === 0) return;
+        let target = combinedSpStops.get(spId);
+        if (!target) {
+          target = new Map<number, string>();
+          combinedSpStops.set(spId, target);
+        }
+        for (const [k, v] of warm.entries()) {
+          if (!target.has(k)) target.set(k, v);
+        }
+      };
+      mergeWarmCacheKey(1, 'SALES_STOPS_1');
+      mergeWarmCacheKey(1, 'STOPS_1');
+      mergeWarmCacheKey(14, 'SALES_STOPS_14');
+      mergeWarmCacheKey(14, 'STOPS_14');
+      for (const spId of initialCatalogSpIds) {
+        mergeWarmCacheKey(spId, `AUTH_STOPS_${spId}`);
+      }
+
+      applyStopMapsToCardBundles({
+        spStops: combinedSpStops,
+        domainStops: sharedCatalog.domain,
+      });
+
+      if (stopCatalog) {
+        const remainingSpIds = collectCatalogSpIds();
+        if (remainingSpIds.size > 0) {
+          const forceRefreshSpIds = new Set<number>();
+          for (const spId of remainingSpIds) {
+            const age = getCatalogBucketCacheAgeMs(getAgencyCatalogKey(spId));
+            if (age !== null && age >= L1_REFRESH_COOLDOWN_MS) {
+              forceRefreshSpIds.add(spId);
+            }
+          }
+          const domainAge = getCatalogBucketCacheAgeMs(DOMAIN_CATALOG_KEY);
+          if (
+            forceRefreshSpIds.size > 0 ||
+            (domainAge !== null && domainAge >= L1_REFRESH_COOLDOWN_MS)
+          ) {
+            const refreshed = await loadSharedStopCatalogMaps(
+              stopCatalog,
+              Array.from(remainingSpIds),
+              {
+                includeDomain: true,
+                forceRefreshSpIds:
+                  forceRefreshSpIds.size > 0
+                    ? forceRefreshSpIds
+                    : remainingSpIds,
+              },
+            );
+            applyStopMapsToCardBundles({
+              spStops: refreshed.bySp,
+              domainStops: refreshed.domain,
+            });
+          }
+        }
+      }
+    }
+
     // Multi-endpoint usage enrichment for missing Tap On / Tap Off locations
     const hasAnySeparateTapOff = cardBundles.some(
       (b) => b.event.tapPhase === 'tap-off',
@@ -3210,6 +3542,10 @@ async function runSyncCore(params: {
           u.event.category === 'ride' || u.event.category === 'transfer',
       );
       if (eligibleUsages.length > 0) {
+        for (const u of eligibleUsages) {
+          captureBundleOwnStops(u);
+        }
+
         const usedUsageIdx = new Set<number>();
         const BUCKET_MS = 300_000;
 
@@ -3242,25 +3578,35 @@ async function runSyncCore(params: {
 
         const findUsageMatch = (
           bundle: NormalizedEventBundle,
-        ): NormalizedEventBundle | null => {
+        ): { match: NormalizedEventBundle; exact: boolean } | null => {
+          const ev = bundle.event;
           if (bundle.usageId) {
             const idCandidates = usageById.get(bundle.usageId);
             if (idCandidates) {
               for (const idx of idCandidates) {
                 if (!usedUsageIdx.has(idx)) {
                   usedUsageIdx.add(idx);
-                  return eligibleUsages[idx];
+                  const candidate = eligibleUsages[idx];
+                  const agencyConflict =
+                    ev.agency !== 'PRESTO' &&
+                    candidate.event.agency !== 'PRESTO' &&
+                    ev.agency !== candidate.event.agency;
+                  return { match: candidate, exact: !agencyConflict };
                 }
               }
             }
           }
-          const ev = bundle.event;
           const exactCandidates = usageByExactTime.get(ev.time);
           if (exactCandidates) {
             for (const idx of exactCandidates) {
               if (!usedUsageIdx.has(idx)) {
                 usedUsageIdx.add(idx);
-                return eligibleUsages[idx];
+                const candidate = eligibleUsages[idx];
+                const agencyConflict =
+                  ev.agency !== 'PRESTO' &&
+                  candidate.event.agency !== 'PRESTO' &&
+                  ev.agency !== candidate.event.agency;
+                return { match: candidate, exact: !agencyConflict };
               }
             }
           }
@@ -3329,7 +3675,16 @@ async function runSyncCore(params: {
           }
           if (bestIdx !== -1) {
             usedUsageIdx.add(bestIdx);
-            return eligibleUsages[bestIdx];
+            const candidate = eligibleUsages[bestIdx];
+            const candidateEv = candidate.event;
+            const exact =
+              usageTimeMs[bestIdx] === evTimeMs &&
+              !(
+                ev.agency !== 'PRESTO' &&
+                candidateEv.agency !== 'PRESTO' &&
+                ev.agency !== candidateEv.agency
+              );
+            return { match: candidate, exact };
           }
           return null;
         };
@@ -3341,9 +3696,56 @@ async function runSyncCore(params: {
           ) {
             return bundle;
           }
-          const match = findUsageMatch(bundle);
-          if (!match) return bundle;
-          return mergeBundleFields(bundle, match);
+          const found = findUsageMatch(bundle);
+          if (!found) return bundle;
+          const merged = mergeBundleFields(bundle, found.match);
+          if (found.exact) {
+            const ev = bundle.event;
+            const mergedEv = merged.event;
+            if (!ev.tapOnLocation && mergedEv.tapOnLocation) {
+              recordSharedStop(
+                merged.serviceProviderId,
+                mergedEv.agency,
+                merged.tapOnStopId,
+                mergedEv.tapOnLocation,
+                'exact-match',
+              );
+            }
+            if (!ev.tapOffLocation && mergedEv.tapOffLocation) {
+              recordSharedStop(
+                merged.serviceProviderId,
+                mergedEv.agency,
+                merged.tapOffStopId,
+                mergedEv.tapOffLocation,
+                'exact-match',
+              );
+            }
+            if (
+              !ev.tapOnLocation &&
+              !ev.tapOffLocation &&
+              merged.singleStopId !== null
+            ) {
+              const singleResolved =
+                mergedEv.tapPhase === 'tap-off'
+                  ? mergedEv.tapOffLocation
+                  : mergedEv.tapOnLocation ||
+                    mergedEv.tapOffLocation ||
+                    (!isGenericLocationLabel(
+                      mergedEv.location,
+                      mergedEv.agency,
+                    )
+                      ? mergedEv.location
+                      : null);
+              recordSharedStop(
+                merged.serviceProviderId,
+                mergedEv.agency,
+                merged.singleStopId,
+                singleResolved,
+                'exact-match',
+              );
+            }
+          }
+          return merged;
         });
       }
 
@@ -3934,90 +4336,17 @@ async function runSyncCore(params: {
         needUp ? loadUpPublic() : Promise.resolve(new Map<number, string>()),
       ]);
 
-      const applyStopMaps = (
-        authStopsAny: Map<number, string>,
-        authStopsBySp: Map<number, Map<number, string>>,
-      ) => {
-        cardBundles = cardBundles.map((b) => {
-          const ev = b.event;
-          const spId =
-            b.serviceProviderId ??
-            AGENCY_NAME_TO_PROVIDER_ID[ev.agency.trim().toLowerCase()] ??
-            null;
-          const spAuthMap = spId !== null ? authStopsBySp.get(spId) : undefined;
-          const resolveId = (stopId: number | null): string | null => {
-            if (stopId === null) return null;
-            if (ev.agency === 'UP Express') {
-              return (
-                upStops.get(stopId) ??
-                spAuthMap?.get(stopId) ??
-                authStopsAny.get(stopId) ??
-                goStops.get(stopId) ??
-                null
-              );
-            }
-            if (ev.agency === 'GO Transit') {
-              return (
-                goStops.get(stopId) ??
-                spAuthMap?.get(stopId) ??
-                authStopsAny.get(stopId) ??
-                upStops.get(stopId) ??
-                null
-              );
-            }
-            if (spId !== null) {
-              return (
-                spAuthMap?.get(stopId) ?? authStopsAny.get(stopId) ?? null
-              );
-            }
-            return (
-              authStopsAny.get(stopId) ??
-              goStops.get(stopId) ??
-              upStops.get(stopId) ??
-              null
-            );
-          };
-
-          let tapOn = ev.tapOnLocation || resolveId(b.tapOnStopId);
-          let tapOff = ev.tapOffLocation || resolveId(b.tapOffStopId);
-          if (!tapOn && !tapOff && b.singleStopId !== null) {
-            const singleResolved = resolveId(b.singleStopId);
-            if (singleResolved) {
-              if (ev.tapPhase === 'tap-off') {
-                tapOff = singleResolved;
-              } else {
-                tapOn = singleResolved;
-              }
-            }
-          }
-
-          const tapPhase: TapPhase | null =
-            tapOn && tapOff
-              ? 'trip'
-              : ev.tapPhase || (tapOff ? 'tap-off' : tapOn ? 'tap-on' : null);
-          const locationText =
-            tapOn && tapOff
-              ? `${tapOn} → ${tapOff}`
-              : !isGenericLocationLabel(ev.location, ev.agency)
-                ? ev.location
-                : tapOn || tapOff || ev.location;
-
-          return {
-            ...b,
-            event: {
-              ...ev,
-              location: locationText,
-              tapOnLocation: tapOn,
-              tapOffLocation: tapOff,
-              tapPhase,
-            },
-          };
-        });
-      };
-
       const authStopsBySp = new Map<number, Map<number, string>>();
       const authStopsAny = new Map<number, string>();
-      applyStopMaps(authStopsAny, authStopsBySp);
+      const applyStepEMaps = () =>
+        applyStopMapsToCardBundles({
+          goStops,
+          upStops,
+          spStops: authStopsBySp,
+          domainStops: authStopsAny,
+        });
+
+      applyStepEMaps();
 
       const collectUnresolvedBundlesAndIds = () => {
         const missingBundles: NormalizedEventBundle[] = [];
@@ -4093,16 +4422,47 @@ async function runSyncCore(params: {
           }
         }
         if (loadedAnySpStops) {
-          applyStopMaps(authStopsAny, authStopsBySp);
+          applyStepEMaps();
         }
       }
 
       // Step E2: Authenticated getDomainValues by ID (domainId 50 first, 201 fallback)
-      const { ids: stillUnresolvedIds } = collectUnresolvedBundlesAndIds();
+      const {
+        missingBundles: stepE2MissingBundles,
+        ids: stillUnresolvedIds,
+      } = collectUnresolvedBundlesAndIds();
       if (
         stillUnresolvedIds.length > 0 &&
         Date.now() - syncStartedAt < SYNC_TIME_BUDGET_MS - 1500
       ) {
+        const idToSpIds = new Map<number, Set<number>>();
+        for (const b of stepE2MissingBundles) {
+          const resolvedSp =
+            b.serviceProviderId ??
+            AGENCY_NAME_TO_PROVIDER_ID[b.event.agency.trim().toLowerCase()] ??
+            null;
+          if (
+            resolvedSp === null ||
+            !ALLOWED_CATALOG_PROVIDER_IDS.has(resolvedSp)
+          ) {
+            continue;
+          }
+          const addId = (id: number | null) => {
+            if (id === null) return;
+            let set = idToSpIds.get(id);
+            if (!set) {
+              set = new Set<number>();
+              idToSpIds.set(id, set);
+            }
+            set.add(resolvedSp);
+          };
+          if (!b.event.tapOnLocation) addId(b.tapOnStopId);
+          if (!b.event.tapOffLocation) addId(b.tapOffStopId);
+          if (!b.event.tapOnLocation && !b.event.tapOffLocation) {
+            addId(b.singleStopId);
+          }
+        }
+
         const authDomainAttempts: Array<{
           label: string;
           url: string;
@@ -4162,8 +4522,15 @@ async function runSyncCore(params: {
             if (map.size > 0) {
               for (const [k, v] of map.entries()) {
                 authStopsAny.set(k, v);
+                const spSet = idToSpIds.get(k);
+                if (spSet && spSet.size === 1) {
+                  const onlySp = Array.from(spSet)[0];
+                  recordSharedStop(onlySp, '', k, v, 'domain');
+                } else {
+                  recordSharedStop(null, '', k, v, 'domain');
+                }
               }
-              applyStopMaps(authStopsAny, authStopsBySp);
+              applyStepEMaps();
             } else if (!/:\s*2\d\d\b/.test(diagnostic)) {
               break;
             }
@@ -4255,6 +4622,20 @@ async function runSyncCore(params: {
       if (latestWithBalance) {
         card.balanceCents = latestWithBalance.balanceCents;
       }
+    }
+  }
+
+  if (discoveredBySp.size > 0 || discoveredDomain.size > 0) {
+    const persistPromise = persistSharedStopCatalogUpdates(stopCatalog, {
+      bySp: discoveredBySp,
+      domain: discoveredDomain,
+      authoritativeDomainOverride,
+      authoritativeOverrideSpIds,
+    });
+    if (waitUntil) {
+      waitUntil(persistPromise);
+    } else {
+      await persistPromise;
     }
   }
 
