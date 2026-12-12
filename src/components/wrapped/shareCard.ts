@@ -257,7 +257,7 @@ function fitFontSize(
 
 function drawSuperscriptStat(
   ctx: CanvasRenderingContext2D,
-  centerX: number,
+  anchorX: number,
   baselineY: number,
   opts: {
     prefix?: string;
@@ -267,10 +267,19 @@ function drawSuperscriptStat(
     maxMainPx: number;
     minMainPx: number;
     supRatio: number;
+    align?: 'center' | 'left';
   },
 ) {
   let mainPx = opts.maxMainPx;
-  const { prefix = '', main, suffix = '', maxWidth, minMainPx, supRatio } = opts;
+  const {
+    prefix = '',
+    main,
+    suffix = '',
+    maxWidth,
+    minMainPx,
+    supRatio,
+    align = 'center',
+  } = opts;
 
   while (mainPx >= minMainPx) {
     const supPx = Math.round(mainPx * supRatio);
@@ -281,7 +290,7 @@ function drawSuperscriptStat(
     const mainW = ctx.measureText(main).width;
     if (prefixW + mainW + suffixW <= maxWidth || mainPx === minMainPx) {
       const totalW = prefixW + mainW + suffixW;
-      let cursorX = centerX - totalW / 2;
+      let cursorX = align === 'left' ? anchorX : anchorX - totalW / 2;
       const supY = baselineY - Math.round(mainPx * 0.44);
 
       ctx.fillStyle = CANVAS_INK;
@@ -391,21 +400,23 @@ export async function renderShareCardBlob(
   ctx.fillRect(0, 314, 1080, 16);
 
   // 4. 2x2 Stat Grid
-  const col1X = 295;
-  const col2X = 785;
+  const col1X = 80;
+  const col2X = 560;
+  const colWidth = 440;
   const row1Y = 530;
   const row2Y = 820;
 
   // Top-left: Total Taps
-  const tapsFontPx = fitFontSize(ctx, data.totalTapsText, 420, 132, 72);
+  const tapsFontPx = fitFontSize(ctx, data.totalTapsText, colWidth, 132, 72);
   ctx.fillStyle = CANVAS_INK;
   ctx.font = `900 ${tapsFontPx}px ${DISPLAY_FONT_FAMILY}`;
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(data.totalTapsText, col1X, row1Y);
 
   ctx.fillStyle = CANVAS_ACCENT;
   ctx.font = `800 34px ${DISPLAY_FONT_FAMILY}`;
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('TOTAL TAPS', col1X, row1Y + 34);
 
@@ -414,15 +425,16 @@ export async function renderShareCardBlob(
     prefix: `${data.faresPaid.sign}$`,
     main: data.faresPaid.dollars,
     suffix: data.faresPaid.cents,
-    maxWidth: 420,
+    maxWidth: colWidth,
     maxMainPx: 132,
     minMainPx: 68,
     supRatio: 0.54,
+    align: 'left',
   });
 
   ctx.fillStyle = CANVAS_ACCENT;
   ctx.font = `800 34px ${DISPLAY_FONT_FAMILY}`;
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('FARES PAID', col2X, row1Y + 34);
 
@@ -431,22 +443,23 @@ export async function renderShareCardBlob(
     drawSuperscriptStat(ctx, col1X, row2Y, {
       main: data.earliestTap.clock,
       suffix: data.earliestTap.meridiem,
-      maxWidth: 420,
+      maxWidth: colWidth,
       maxMainPx: 120,
       minMainPx: 68,
       supRatio: 0.42,
+      align: 'left',
     });
   } else {
     ctx.fillStyle = CANVAS_INK;
     ctx.font = `900 120px ${DISPLAY_FONT_FAMILY}`;
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText('—', col1X, row2Y);
   }
 
   ctx.fillStyle = CANVAS_ACCENT;
   ctx.font = `800 34px ${DISPLAY_FONT_FAMILY}`;
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('EARLIEST TAP', col1X, row2Y + 34);
 
@@ -455,22 +468,23 @@ export async function renderShareCardBlob(
     drawSuperscriptStat(ctx, col2X, row2Y, {
       main: data.latestTap.clock,
       suffix: data.latestTap.meridiem,
-      maxWidth: 420,
+      maxWidth: colWidth,
       maxMainPx: 120,
       minMainPx: 68,
       supRatio: 0.42,
+      align: 'left',
     });
   } else {
     ctx.fillStyle = CANVAS_INK;
     ctx.font = `900 120px ${DISPLAY_FONT_FAMILY}`;
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText('—', col2X, row2Y);
   }
 
   ctx.fillStyle = CANVAS_ACCENT;
   ctx.font = `800 34px ${DISPLAY_FONT_FAMILY}`;
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('LATEST TAP', col2X, row2Y + 34);
 

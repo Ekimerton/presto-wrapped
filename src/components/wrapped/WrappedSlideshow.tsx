@@ -2322,7 +2322,7 @@ export function WrappedSlideshow({
             : 'text-[48px]';
         const row2Size = compact ? 'text-[36px]' : 'text-[42px]';
         const statLabelClass = cn(
-          'font-display mt-2 text-center font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
+          'font-display mt-2 text-left font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
           compact ? 'text-[12px]' : 'text-[13.5px]',
           'leading-tight',
         );
@@ -2403,14 +2403,14 @@ export function WrappedSlideshow({
             >
               <div
                 className={cn(
-                  'grid grid-cols-2 gap-x-3',
+                  'grid grid-cols-2 grid-rows-2 items-start gap-x-4',
                   compact ? 'gap-y-7' : 'gap-y-9',
                 )}
               >
-                <div className="flex flex-col items-center">
+                <div className="flex min-w-0 flex-col items-start justify-start text-left">
                   <div
                     className={cn(
-                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-baseline justify-start font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
                       row1Size,
                       'leading-none',
                     )}
@@ -2428,10 +2428,10 @@ export function WrappedSlideshow({
                   <div className={statLabelClass}>TOTAL TAPS</div>
                 </div>
 
-                <div className="flex flex-col items-center">
+                <div className="flex min-w-0 flex-col items-start justify-start text-left">
                   <div
                     className={cn(
-                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-baseline justify-start font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
                       row1Size,
                       'leading-none',
                     )}
@@ -2452,10 +2452,10 @@ export function WrappedSlideshow({
                   <div className={statLabelClass}>FARES PAID</div>
                 </div>
 
-                <div className="flex flex-col items-center">
+                <div className="flex min-w-0 flex-col items-start justify-start text-left">
                   <div
                     className={cn(
-                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-baseline justify-start font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
                       row2Size,
                       'leading-none',
                     )}
@@ -2482,10 +2482,10 @@ export function WrappedSlideshow({
                   <div className={statLabelClass}>EARLIEST TAP</div>
                 </div>
 
-                <div className="flex flex-col items-center">
+                <div className="flex min-w-0 flex-col items-start justify-start text-left">
                   <div
                     className={cn(
-                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-baseline justify-start font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
                       row2Size,
                       'leading-none',
                     )}
