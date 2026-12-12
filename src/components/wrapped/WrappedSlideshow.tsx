@@ -2356,7 +2356,7 @@ export function WrappedSlideshow({
                 />
                 <div
                   className={cn(
-                    'font-display text-right leading-[0.86] font-black tracking-tight text-[#F4F4F4] uppercase tabular-nums',
+                    'font-display text-right leading-[0.82] font-black tracking-tight text-[#F4F4F4] uppercase tabular-nums',
                     card.yearLines[0].length <= 2
                       ? compact
                         ? 'text-[28px]'
@@ -2367,7 +2367,9 @@ export function WrappedSlideshow({
                   )}
                 >
                   <div>{card.yearLines[0]}</div>
-                  {card.yearLines[1] ? <div>{card.yearLines[1]}</div> : null}
+                  {card.yearLines[1] ? (
+                    <div className="-mt-0.5">{card.yearLines[1]}</div>
+                  ) : null}
                 </div>
               </div>
 
@@ -2392,7 +2394,8 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      compact ? 'h-[44px]' : 'h-[52px]',
                       totalTapsSize,
                     )}
                   >
@@ -2412,7 +2415,8 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      compact ? 'h-[44px]' : 'h-[52px]',
                       faresSize,
                     )}
                   >
@@ -2424,8 +2428,9 @@ export function WrappedSlideshow({
                       immediate
                       mono={false}
                       replayKey={slideRunKey}
-                      currencySymbolClassName="mt-[0.12em] mr-0.5 text-[0.54em] leading-none font-black"
-                      centsClassName="mt-[0.12em] ml-0.5 text-[0.54em] leading-none font-black"
+                      className="leading-[0.84]"
+                      currencySymbolClassName="mt-[0.02em] mr-0.5 text-[0.52em] leading-none font-black"
+                      centsClassName="mt-[0.02em] ml-0.5 text-[0.52em] leading-none font-black"
                     />
                   </div>
                   <div className={statLabelClass}>FARES PAID</div>
@@ -2434,7 +2439,8 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      compact ? 'h-[38px]' : 'h-[46px]',
                       timeSize,
                     )}
                   >
@@ -2448,7 +2454,7 @@ export function WrappedSlideshow({
                           prefersReducedMotion={isReduced}
                         />
                         {card.earliestTap.meridiem ? (
-                          <span className="mt-[0.14em] ml-0.5 text-[0.42em] leading-none font-black">
+                          <span className="mt-[0.04em] ml-0.5 text-[0.42em] leading-none font-black">
                             {card.earliestTap.meridiem}
                           </span>
                         ) : null}
@@ -2463,7 +2469,8 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      compact ? 'h-[38px]' : 'h-[46px]',
                       timeSize,
                     )}
                   >
@@ -2477,7 +2484,7 @@ export function WrappedSlideshow({
                           prefersReducedMotion={isReduced}
                         />
                         {card.latestTap.meridiem ? (
-                          <span className="mt-[0.14em] ml-0.5 text-[0.42em] leading-none font-black">
+                          <span className="mt-[0.04em] ml-0.5 text-[0.42em] leading-none font-black">
                             {card.latestTap.meridiem}
                           </span>
                         ) : null}
