@@ -237,7 +237,7 @@ export function AnimatedNumber({
         ref={ref}
         id={id}
         className={cn(
-          isSplitSymbol && 'inline-flex items-start',
+          isSplitSymbol && 'inline-flex items-baseline',
           'tabular-nums',
           mono && 'font-mono',
           className,

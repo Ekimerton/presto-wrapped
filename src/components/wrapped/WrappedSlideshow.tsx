@@ -7,7 +7,6 @@ import {
 import {
   ArrowLeft,
   Check,
-  LayoutList,
   Pause,
   Play,
   RotateCcw,
@@ -79,7 +78,6 @@ interface WrappedSlideshowProps {
   soundEnabled: boolean;
   replayKey: number;
   onReplay: () => void;
-  onSwitchToAllPage: () => void;
   onExit?: () => void;
 }
 
@@ -791,7 +789,6 @@ export function WrappedSlideshow({
   soundEnabled,
   replayKey,
   onReplay,
-  onSwitchToAllPage,
   onExit,
 }: WrappedSlideshowProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -936,6 +933,29 @@ export function WrappedSlideshow({
   }, [currentSlide?.isFlair, soundEnabled]);
 
   const isFinaleSlide = currentSlide?.id === 'finale';
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (isFinaleSlide) {
+      themeMeta?.setAttribute('content', '#111B13');
+      document.documentElement.style.backgroundColor = '#111B13';
+      document.body.style.backgroundColor = '#111B13';
+      document.body.style.backgroundImage = 'none';
+    } else {
+      themeMeta?.setAttribute('content', '#F6F5F0');
+      document.documentElement.style.backgroundColor = '';
+      document.body.style.backgroundColor = '';
+      document.body.style.backgroundImage = '';
+    }
+    return () => {
+      themeMeta?.setAttribute('content', '#F6F5F0');
+      document.documentElement.style.backgroundColor = '';
+      document.body.style.backgroundColor = '';
+      document.body.style.backgroundImage = '';
+    };
+  }, [isFinaleSlide]);
+
   const shareRunKey = `${currentSlide?.id ?? ''}-${slideRunKey}`;
   const activeShareStatus =
     shareState.key === shareRunKey ? shareState.status : 'idle';
@@ -999,12 +1019,12 @@ export function WrappedSlideshow({
         unlockTtcDoorAudio();
       }
 
-      if (isAuto && safeIndex >= slides.length - 1) {
+      if (safeIndex >= slides.length - 1) {
         setIsPaused(true);
         return;
       }
 
-      const next = getNextSlideIndex(safeIndex, slides.length, !isAuto);
+      const next = getNextSlideIndex(safeIndex, slides.length, false);
       setDirection(1);
       setSlideIndex(next);
       setIsPaused(false);
@@ -2289,38 +2309,29 @@ export function WrappedSlideshow({
 
       case 'finale': {
         const card = buildShareCardData(summary, effectivePeriod);
-        const faresCharCount =
-          card.faresPaid.dollars.length + card.faresPaid.cents.length + 1;
-        const totalTapsSize = compact
-          ? card.totalTapsText.length >= 5
-            ? 'text-[36px]'
-            : 'text-[44px]'
-          : card.totalTapsText.length >= 5
-            ? 'text-[42px]'
-            : 'text-[52px]';
-        const faresSize = compact
-          ? faresCharCount >= 8
-            ? 'text-[32px]'
-            : faresCharCount >= 6
-              ? 'text-[38px]'
-              : 'text-[44px]'
-          : faresCharCount >= 8
+        const isLargeRow1 =
+          card.totalTapsText.length >= 5 || card.faresPaid.dollars.length >= 5;
+        const row1Size = compact
+          ? isLargeRow1
+            ? 'text-[34px]'
+            : 'text-[42px]'
+          : isLargeRow1
             ? 'text-[38px]'
-            : faresCharCount >= 6
-              ? 'text-[44px]'
-              : 'text-[52px]';
-        const timeSize = compact ? 'text-[38px]' : 'text-[46px]';
+            : 'text-[48px]';
+        const row2Size = compact ? 'text-[36px]' : 'text-[42px]';
         const statLabelClass = cn(
-          'font-display mt-1.5 text-center leading-tight font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
-          compact ? 'text-[11px]' : 'text-[13px]',
+          'font-display mt-2 text-center font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
+          compact ? 'text-[12px]' : 'text-[13.5px]',
+          'leading-tight',
         );
         const highlightLabelClass = cn(
           'font-display font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
-          compact ? 'text-[12px]' : 'text-[14px]',
+          compact ? 'text-[12px]' : 'text-[13.5px]',
+          'leading-tight',
         );
         const highlightValueClass = (text: string) =>
           cn(
-            'font-display mt-0.5 leading-[1.12] font-black tracking-tight text-[#F4F4F4] uppercase',
+            'font-display mt-0.5 font-black tracking-tight text-[#F4F4F4] uppercase',
             text.length > 22
               ? compact
                 ? 'text-[17px]'
@@ -2330,8 +2341,9 @@ export function WrappedSlideshow({
                   ? 'text-[19px]'
                   : 'text-[22px]'
                 : compact
-                  ? 'text-[21px]'
-                  : 'text-[25px]',
+                  ? 'text-[22px]'
+                  : 'text-[26px]',
+            'leading-[1.12]',
           );
 
         return (
@@ -2345,31 +2357,33 @@ export function WrappedSlideshow({
             <div>
               <div
                 className={cn(
-                  'flex items-center justify-between gap-4 px-7',
+                  'flex items-center justify-between gap-4 px-6 sm:px-7',
                   compact ? 'pb-3' : 'pb-4',
                 )}
               >
                 <img
                   src="/logo-dark.png"
                   alt="PRESTO Wrapped"
-                  className={cn('w-auto select-none', compact ? 'h-[46px]' : 'h-[56px]')}
+                  className={cn(
+                    'w-auto select-none',
+                    compact ? 'h-[48px]' : 'h-[56px]',
+                  )}
                 />
                 <div
                   className={cn(
-                    'font-display text-right leading-[0.82] font-black tracking-tight text-[#F4F4F4] uppercase tabular-nums',
+                    'font-display text-right font-black tracking-tight text-[#F4F4F4] uppercase tabular-nums',
                     card.yearLines[0].length <= 2
                       ? compact
-                        ? 'text-[28px]'
-                        : 'text-[34px]'
+                        ? 'text-[30px]'
+                        : 'text-[36px]'
                       : compact
-                        ? 'text-[21px]'
-                        : 'text-[25px]',
+                        ? 'text-[22px]'
+                        : 'text-[26px]',
+                    'leading-[0.88]',
                   )}
                 >
                   <div>{card.yearLines[0]}</div>
-                  {card.yearLines[1] ? (
-                    <div className="-mt-0.5">{card.yearLines[1]}</div>
-                  ) : null}
+                  {card.yearLines[1] ? <div>{card.yearLines[1]}</div> : null}
                 </div>
               </div>
 
@@ -2381,22 +2395,22 @@ export function WrappedSlideshow({
 
             <div
               className={cn(
-                'flex min-h-0 flex-1 flex-col justify-evenly px-7',
-                compact ? 'py-2.5' : 'py-4',
+                'flex min-h-0 flex-1 flex-col justify-evenly px-6 sm:px-7',
+                compact ? 'py-2' : 'py-4',
               )}
             >
               <div
                 className={cn(
-                  'grid grid-cols-2 gap-x-4',
-                  compact ? 'gap-y-4' : 'gap-y-7',
+                  'grid grid-cols-2 gap-x-3',
+                  compact ? 'gap-y-7' : 'gap-y-9',
                 )}
               >
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
-                      compact ? 'h-[44px]' : 'h-[52px]',
-                      totalTapsSize,
+                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      row1Size,
+                      'leading-none',
                     )}
                   >
                     <AnimatedNumber
@@ -2415,9 +2429,9 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
-                      compact ? 'h-[44px]' : 'h-[52px]',
-                      faresSize,
+                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      row1Size,
+                      'leading-none',
                     )}
                   >
                     <AnimatedNumber
@@ -2428,9 +2442,9 @@ export function WrappedSlideshow({
                       immediate
                       mono={false}
                       replayKey={slideRunKey}
-                      className="leading-[0.84]"
-                      currencySymbolClassName="mt-[0.02em] mr-0.5 text-[0.52em] leading-none font-black"
-                      centsClassName="mt-[0.02em] ml-0.5 text-[0.52em] leading-none font-black"
+                      className="leading-none"
+                      currencySymbolClassName="relative -top-[0.34em] mr-0.5 text-[0.52em] leading-none font-black"
+                      centsClassName="relative -top-[0.34em] ml-0.5 text-[0.52em] leading-none font-black"
                     />
                   </div>
                   <div className={statLabelClass}>FARES PAID</div>
@@ -2439,13 +2453,13 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
-                      compact ? 'h-[38px]' : 'h-[46px]',
-                      timeSize,
+                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      row2Size,
+                      'leading-none',
                     )}
                   >
                     {card.earliestTap ? (
-                      <span className="inline-flex items-start">
+                      <span className="inline-flex items-baseline">
                         <AnimatedClockTime
                           clock={card.earliestTap.clock}
                           delay={0.24}
@@ -2454,7 +2468,7 @@ export function WrappedSlideshow({
                           prefersReducedMotion={isReduced}
                         />
                         {card.earliestTap.meridiem ? (
-                          <span className="mt-[0.04em] ml-0.5 text-[0.42em] leading-none font-black">
+                          <span className="relative -top-[0.36em] ml-0.5 text-[0.42em] leading-none font-black">
                             {card.earliestTap.meridiem}
                           </span>
                         ) : null}
@@ -2469,13 +2483,13 @@ export function WrappedSlideshow({
                 <div className="flex flex-col items-center">
                   <div
                     className={cn(
-                      'font-display flex items-end justify-center leading-[0.84] font-black tracking-tight text-[#F4F4F4] tabular-nums',
-                      compact ? 'h-[38px]' : 'h-[46px]',
-                      timeSize,
+                      'font-display flex items-baseline justify-center font-black tracking-tight whitespace-nowrap text-[#F4F4F4] tabular-nums',
+                      row2Size,
+                      'leading-none',
                     )}
                   >
                     {card.latestTap ? (
-                      <span className="inline-flex items-start">
+                      <span className="inline-flex items-baseline">
                         <AnimatedClockTime
                           clock={card.latestTap.clock}
                           delay={0.3}
@@ -2484,7 +2498,7 @@ export function WrappedSlideshow({
                           prefersReducedMotion={isReduced}
                         />
                         {card.latestTap.meridiem ? (
-                          <span className="mt-[0.04em] ml-0.5 text-[0.42em] leading-none font-black">
+                          <span className="relative -top-[0.36em] ml-0.5 text-[0.42em] leading-none font-black">
                             {card.latestTap.meridiem}
                           </span>
                         ) : null}
@@ -2505,7 +2519,7 @@ export function WrappedSlideshow({
                   delay: isReduced ? 0 : 0.45,
                   ease: [0.22, 1, 0.36, 1],
                 }}
-                className={cn('flex flex-col', compact ? 'gap-3' : 'gap-4.5')}
+                className={cn('flex flex-col', compact ? 'gap-4' : 'gap-5')}
               >
                 {card.topStation ? (
                   <div>
@@ -2535,8 +2549,9 @@ export function WrappedSlideshow({
                   </div>
                   <div
                     className={cn(
-                      'font-display mt-0.5 leading-[1.12] font-black tracking-tight text-[#F4F4F4] uppercase',
+                      'font-display mt-0.5 font-black tracking-tight text-[#F4F4F4] uppercase',
                       compact ? 'text-[19px]' : 'text-[22px]',
+                      'leading-[1.12]',
                     )}
                   >
                     {card.personas.lines.map((line) => (
@@ -2555,7 +2570,7 @@ export function WrappedSlideshow({
 
               <div
                 className={cn(
-                  'flex items-center justify-between gap-2 px-5 sm:px-6',
+                  'flex items-center justify-between gap-2 px-6 sm:px-7',
                   compact ? 'pt-2.5 pb-2.5' : 'pt-3 pb-3.5',
                 )}
                 data-no-slide-nav
@@ -2590,17 +2605,6 @@ export function WrappedSlideshow({
                     className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/8 text-[#F4F4F4]/85 transition-colors hover:bg-white/15 hover:text-white"
                   >
                     <RotateCcw className="size-3.5" />
-                  </button>
-                  <button
-                    id="wrapped-all-stats-slide-btn"
-                    type="button"
-                    data-cuelume-tap
-                    aria-label="All stats"
-                    title="All Stats"
-                    onClick={onSwitchToAllPage}
-                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/8 text-[#F4F4F4]/85 transition-colors hover:bg-white/15 hover:text-white"
-                  >
-                    <LayoutList className="size-3.5" />
                   </button>
                   {onExit ? (
                     <button
