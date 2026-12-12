@@ -395,6 +395,15 @@ describe('slideshow helpers', () => {
     expect(34 + iosCompactSe.contentTopPaddingPx).toBe(120);
   });
 
+  it('keeps the top-left logo zone below the progress bar free of colored tiles on every slide', () => {
+    const slides = buildWrappedSlides(makeSummary());
+    for (const slide of slides) {
+      const tiles = getScatteredTilesForSlide(slide.id);
+      const overlapping = tiles.filter((tile) => tile.row <= 1 && tile.col <= 1);
+      expect(overlapping, `slide ${slide.id} top-left logo overlap`).toEqual([]);
+    }
+  });
+
   it('schedules TTC door-close before Flair title cards finish', () => {
     const standard = getFlairDoorAudioSchedule(6000);
     expect(standard.playCloseAtMs).toBe(

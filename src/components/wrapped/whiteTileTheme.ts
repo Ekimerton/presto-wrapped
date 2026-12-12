@@ -28,7 +28,7 @@ export const WHITE_TILE_MODE_COLORS = [
 ] as const;
 
 const FLAIR_FARES_TILES: ScatteredTileSpec[] = [
-  { col: 1, row: 1, tone: 'primary', opacity: 1 },
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 4, row: 2, tone: 'primary', opacity: 0.8 },
   { col: 0, row: 3, tone: 'primary', opacity: 1 },
   { col: 3, row: 3, tone: 'secondary', opacity: 0.55 },
@@ -88,7 +88,7 @@ const FLAIR_RHYTHM_TILES: ScatteredTileSpec[] = [
 ];
 
 const FLAIR_PERSONA_TILES: ScatteredTileSpec[] = [
-  { col: 0, row: 1, tone: 'primary', opacity: 1 },
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 3, row: 2, tone: 'primary', opacity: 0.8 },
   { col: 5, row: 3, tone: 'primary', opacity: 1 },
   { col: 2, row: 4, tone: 'secondary', opacity: 0.55 },
@@ -103,7 +103,7 @@ const FLAIR_PERSONA_TILES: ScatteredTileSpec[] = [
 ];
 
 const FARES_CONTENT_TILES: ScatteredTileSpec[] = [
-  { col: 1, row: 1, tone: 'primary', opacity: 1 },
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 5, row: 1, tone: 'secondary', opacity: 0.55 },
   { col: 0, row: 2, tone: 'primary', opacity: 1 },
   { col: 3, row: 2, tone: 'primary', opacity: 0.8 },
@@ -120,7 +120,7 @@ const FARES_CONTENT_TILES: ScatteredTileSpec[] = [
 ];
 
 const TOP_MODE_TILES: ScatteredTileSpec[] = [
-  { col: 1, row: 1, tone: 'primary', opacity: 1 },
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 4, row: 1, tone: 'secondary', opacity: 0.65 },
   { col: 0, row: 2, tone: 'primary', opacity: 0.8 },
   { col: 3, row: 2, tone: 'primary', opacity: 1 },
@@ -152,7 +152,7 @@ const MODES_CHART_TILES: ScatteredTileSpec[] = [
 ];
 
 const STATIONS_CONTENT_TILES: ScatteredTileSpec[] = [
-  { col: 0, row: 1, tone: 'secondary', opacity: 0.65 },
+  { col: 3, row: 1, tone: 'secondary', opacity: 0.65 },
   { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 4, row: 2, tone: 'primary', opacity: 1 },
   { col: 5, row: 2, tone: 'primary', opacity: 0.8 },
@@ -184,7 +184,7 @@ const RHYTHM_CHART_TILES: ScatteredTileSpec[] = [
 ];
 
 const EARLIEST_LATEST_TILES: ScatteredTileSpec[] = [
-  { col: 1, row: 1, tone: 'primary', opacity: 1 },
+  { col: 3, row: 1, tone: 'primary', opacity: 1 },
   { col: 5, row: 1, tone: 'secondary', opacity: 0.55 },
   { col: 2, row: 2, tone: 'primary', opacity: 0.8 },
   { col: 4, row: 2, tone: 'primary', opacity: 1 },
@@ -200,7 +200,7 @@ const EARLIEST_LATEST_TILES: ScatteredTileSpec[] = [
 ];
 
 const PERSONA_CONTENT_TILES: ScatteredTileSpec[] = [
-  { col: 0, row: 1, tone: 'primary', opacity: 1 },
+  { col: 3, row: 1, tone: 'primary', opacity: 1 },
   { col: 5, row: 1, tone: 'primary', opacity: 1 },
   { col: 2, row: 2, tone: 'secondary', opacity: 0.55 },
   { col: 3, row: 2, tone: 'primary', opacity: 0.8 },
@@ -216,7 +216,7 @@ const PERSONA_CONTENT_TILES: ScatteredTileSpec[] = [
 ];
 
 const PERSONA_SECONDARY_CONTENT_TILES: ScatteredTileSpec[] = [
-  { col: 1, row: 1, tone: 'primary', opacity: 1 },
+  { col: 2, row: 1, tone: 'primary', opacity: 1 },
   { col: 4, row: 1, tone: 'secondary', opacity: 0.55 },
   { col: 0, row: 2, tone: 'primary', opacity: 0.8 },
   { col: 5, row: 2, tone: 'primary', opacity: 1 },

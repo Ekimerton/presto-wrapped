@@ -2568,6 +2568,18 @@ export function WrappedSlideshow({
           />
         </header>
 
+        {/* Persistent PRESTO Wrapped logo tucked neatly below the progress bar */}
+        <div
+          className="pointer-events-none absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] left-4 z-30 flex h-7 items-center select-none sm:top-7"
+        >
+          <img
+            id="wrapped-slide-logo"
+            src="/logo-light.png?v=2"
+            alt="PRESTO Wrapped"
+            className="h-[22px] w-auto sm:h-6"
+          />
+        </div>
+
         {/* Discreet pause/unpause trigger tucked neatly below the progress bar */}
         <button
           id="wrapped-play-pause-btn"
