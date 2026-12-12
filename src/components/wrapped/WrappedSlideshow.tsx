@@ -46,6 +46,7 @@ import {
 import { AnimatedNumber } from './AnimatedNumber.tsx';
 import {
   buildShareCardData,
+  preloadShareCardLogo,
   shareOrDownloadWrappedCard,
 } from './shareCard.ts';
 import {
@@ -938,6 +939,7 @@ export function WrappedSlideshow({
     if (typeof document === 'undefined') return;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (isFinaleSlide) {
+      preloadShareCardLogo();
       themeMeta?.setAttribute('content', '#111B13');
       document.documentElement.style.backgroundColor = '#111B13';
       document.body.style.backgroundColor = '#111B13';

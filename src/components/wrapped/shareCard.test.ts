@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { WrappedSummary } from '@/wrappedStats.ts';
-import { buildShareCardData } from './shareCard.ts';
+import {
+  buildShareCardData,
+  DEFAULT_SHARE_URL,
+  resolveShareUrl,
+} from './shareCard.ts';
 
 function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
   return {
@@ -149,5 +153,47 @@ describe('buildShareCardData', () => {
       label: 'YOUR PRESTO-NALITY',
       lines: ['TRANSIT NOMAD'],
     });
+  });
+});
+
+describe('resolveShareUrl', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  function restoreWindow() {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+
+  it('returns window.location.origin when running on an HTTP(S) page', () => {
+    try {
+      (globalThis as { window?: unknown }).window = {
+        location: { origin: 'https://presto-wrapped.teamify.workers.dev' },
+      };
+      expect(resolveShareUrl()).toBe('https://presto-wrapped.teamify.workers.dev');
+
+      (globalThis as { window?: unknown }).window = {
+        location: { origin: 'https://prestowrapped.com' },
+      };
+      expect(resolveShareUrl()).toBe('https://prestowrapped.com');
+    } finally {
+      restoreWindow();
+    }
+  });
+
+  it('falls back to DEFAULT_SHARE_URL when window or valid origin is unavailable', () => {
+    try {
+      delete (globalThis as { window?: unknown }).window;
+      expect(resolveShareUrl()).toBe(DEFAULT_SHARE_URL);
+
+      (globalThis as { window?: unknown }).window = {
+        location: { origin: 'null' },
+      };
+      expect(resolveShareUrl()).toBe(DEFAULT_SHARE_URL);
+    } finally {
+      restoreWindow();
+    }
   });
 });

@@ -1,4 +1,17 @@
+import logoDarkDataUrl from '@/assets/logo-dark.png?inline';
 import type { WrappedPeriod, WrappedSummary } from '@/wrappedStats.ts';
+
+export const DEFAULT_SHARE_URL = 'https://presto-wrapped.teamify.workers.dev';
+
+export function resolveShareUrl(): string {
+  if (typeof window !== 'undefined') {
+    const origin = window.location?.origin;
+    if (origin && origin !== 'null' && /^https?:\/\//i.test(origin)) {
+      return origin;
+    }
+  }
+  return DEFAULT_SHARE_URL;
+}
 
 export interface ShareCardClockParts {
   clock: string;
@@ -144,13 +157,82 @@ export function buildShareCardData(
   };
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImageNoCors(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === 'function') {
+          await img.decode();
+        }
+      } catch {
+        // Proceed if naturalWidth/naturalHeight are already populated
+      }
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        resolve(img);
+      } else {
+        reject(new Error(`Image decoded with zero dimensions: ${src}`));
+      }
+    };
     img.onerror = () => reject(new Error(`Failed to load ${src}`));
     img.src = src;
+  });
+}
+
+let cachedLogoPromise: Promise<HTMLImageElement> | null = null;
+
+async function fetchAsDataUrl(url: string): Promise<string> {
+  const resp = await fetch(url, { credentials: 'same-origin' });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status} for ${url}`);
+  }
+  const blob = await resp.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('FileReader did not return a data URL'));
+      }
+    };
+    reader.onerror = () => reject(new Error('FileReader failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function loadShareCardLogo(): Promise<HTMLImageElement> {
+  if (cachedLogoPromise) {
+    return cachedLogoPromise;
+  }
+  const attempt = (async () => {
+    try {
+      return await loadImageNoCors(logoDarkDataUrl);
+    } catch {
+      // Fall through to same-origin fetch -> data URL
+    }
+    if (typeof fetch === 'function' && typeof FileReader !== 'undefined') {
+      try {
+        const fetchedDataUrl = await fetchAsDataUrl('/logo-dark.png');
+        return await loadImageNoCors(fetchedDataUrl);
+      } catch {
+        // Fall through to direct same-origin load without crossOrigin
+      }
+    }
+    return loadImageNoCors('/logo-dark.png');
+  })();
+
+  cachedLogoPromise = attempt.catch((err) => {
+    cachedLogoPromise = null;
+    throw err;
+  });
+  return cachedLogoPromise;
+}
+
+export function preloadShareCardLogo(): void {
+  if (typeof Image === 'undefined') return;
+  void loadShareCardLogo().catch(() => {
+    // Ignore preload errors; renderShareCardBlob retries on demand.
   });
 }
 
@@ -251,7 +333,7 @@ export async function renderShareCardBlob(
 
   // 2. Top Header: dark-mode logo (left) + stacked year (right)
   try {
-    const logoImg = await loadImage('/logo-dark.png');
+    const logoImg = await loadShareCardLogo();
     const logoH = 148;
     const logoW = Math.round((logoImg.naturalWidth / logoImg.naturalHeight) * logoH);
     ctx.drawImage(logoImg, 80, 84, logoW, logoH);
@@ -260,9 +342,32 @@ export async function renderShareCardBlob(
     ctx.font = `900 58px ${DISPLAY_FONT_FAMILY}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('PRESTO', 80, 88);
+    ctx.fillText('PRESTO', 80, 84);
+
+    // Draw W-ribbon fallback next to RAPPED
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = CANVAS_INK;
+    ctx.beginPath();
+    ctx.moveTo(84, 166);
+    ctx.lineTo(108, 166);
+    ctx.lineTo(136, 198);
+    ctx.lineTo(164, 166);
+    ctx.lineTo(188, 166);
+    ctx.stroke();
+
+    ctx.strokeStyle = CANVAS_ACCENT;
+    ctx.beginPath();
+    ctx.moveTo(84, 186);
+    ctx.lineTo(108, 186);
+    ctx.lineTo(136, 218);
+    ctx.lineTo(164, 186);
+    ctx.lineTo(188, 186);
+    ctx.stroke();
+
     ctx.fillStyle = CANVAS_ACCENT;
-    ctx.fillText('WRAPPED', 80, 152);
+    ctx.fillText('RAPPED', 198, 152);
   }
 
   ctx.fillStyle = CANVAS_INK;
@@ -271,11 +376,12 @@ export async function renderShareCardBlob(
   const isTwoCharYear =
     data.yearLines[0].length <= 2 && data.yearLines[1].length <= 2;
   const yearFontPx = isTwoCharYear ? 92 : 68;
-  const yearStepPx = isTwoCharYear ? 82 : 64;
+  const yearStartY = isTwoCharYear ? 76 : 90;
+  const yearStepPx = isTwoCharYear ? 82 : 68;
   ctx.font = `900 ${yearFontPx}px ${DISPLAY_FONT_FAMILY}`;
-  ctx.fillText(data.yearLines[0], 1000, 80);
+  ctx.fillText(data.yearLines[0], 1000, yearStartY);
   if (data.yearLines[1]) {
-    ctx.fillText(data.yearLines[1], 1000, 80 + yearStepPx);
+    ctx.fillText(data.yearLines[1], 1000, yearStartY + yearStepPx);
   }
 
   // 3. Top double stripe (white + green, edge-to-edge)
@@ -453,20 +559,38 @@ export async function shareOrDownloadWrappedCard(
   const blob = await renderShareCardBlob(data);
   const file = new File([blob], data.filename, { type: 'image/png' });
 
+  const shareUrl = resolveShareUrl();
+
   if (
     typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    (!navigator.canShare || navigator.canShare({ files: [file] }))
+    typeof navigator.share === 'function'
   ) {
-    try {
-      await navigator.share({
-        files: [file],
-        title: 'PRESTO Wrapped',
-      });
-      return 'shared';
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return 'cancelled';
+    const withText: ShareData = {
+      files: [file],
+      title: 'PRESTO Wrapped',
+      text: shareUrl,
+    };
+    const filesOnly: ShareData = {
+      files: [file],
+      title: 'PRESTO Wrapped',
+    };
+
+    const payloads: ShareData[] = [];
+    if (!navigator.canShare || navigator.canShare(withText)) {
+      payloads.push(withText);
+    }
+    if (!navigator.canShare || navigator.canShare(filesOnly)) {
+      payloads.push(filesOnly);
+    }
+
+    for (const payload of payloads) {
+      try {
+        await navigator.share(payload);
+        return 'shared';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return 'cancelled';
+        }
       }
     }
   }
