@@ -1649,11 +1649,13 @@ export function WrappedSlideshow({
           >
             <p
               className={cn(
-                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                'wrapped-beat-1 font-display max-w-[330px] font-bold text-[#141415]',
                 compact ? 'text-[21px]' : 'text-2xl',
+                'leading-snug',
               )}
             >
-              Subways, buses, streetcars, and trains—here’s how you got around…
+              Digging a bit further, here are the rest of your transit modes,
+              ranked.
             </p>
 
             <div className="wrapped-beat-2 flex flex-col items-center">
@@ -2233,8 +2235,9 @@ export function WrappedSlideshow({
           >
             <p
               className={cn(
-                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
+                'wrapped-beat-1 font-display max-w-[330px] font-bold text-[#141415]',
                 compact ? 'text-[21px]' : 'text-2xl',
+                'leading-snug',
               )}
             >
               {isSecondary ? (
@@ -2257,8 +2260,9 @@ export function WrappedSlideshow({
                     : 'wrapped-persona-title'
                 }
                 className={cn(
-                  'font-display leading-[0.94] font-black tracking-tight text-[#141415] uppercase',
+                  'font-display font-black tracking-tight text-[#7A232B] uppercase',
                   headingSizeClass,
+                  'leading-[0.9]',
                 )}
               >
                 {line1 ? (
@@ -2278,7 +2282,7 @@ export function WrappedSlideshow({
                   </motion.span>
                 ) : null}
                 <motion.span
-                  className="block text-[#7A232B]"
+                  className="block"
                   initial={isReduced ? false : { opacity: 0, y: 24, scale: 0.94 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   transition={{
@@ -2299,8 +2303,9 @@ export function WrappedSlideshow({
 
             <p
               className={cn(
-                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
+                'wrapped-beat-3 font-display font-bold text-[#141415]/85',
                 compact ? 'text-[17px]' : 'text-xl',
+                'leading-snug',
               )}
             >
               {activePersona.summary}
