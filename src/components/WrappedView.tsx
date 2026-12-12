@@ -306,7 +306,7 @@ export function WrappedView({
                       className="text-[19px] font-extrabold tracking-tight"
                     >
                       <img
-                        src="/logo-light.png"
+                        src="/logo-light.png?v=2"
                         alt="PRESTO Wrapped"
                         className="h-7 w-auto select-none"
                       />
