@@ -13,6 +13,7 @@ interface StoryProgressBarProps {
   onMilestone?: () => void;
   onAdvance: () => void;
   onSelectSlide: (index: number) => void;
+  dark?: boolean;
 }
 
 export function StoryProgressBar({
@@ -26,6 +27,7 @@ export function StoryProgressBar({
   onMilestone,
   onAdvance,
   onSelectSlide,
+  dark = false,
 }: StoryProgressBarProps) {
   const activeFillRef = useRef<HTMLDivElement | null>(null);
   const elapsedRef = useRef<number>(0);
@@ -139,12 +141,17 @@ export function StoryProgressBar({
             onClick={() => onSelectSlide(idx)}
             className="group relative block flex-1 py-1.5 focus-visible:outline-2"
           >
-            <span className="block h-1 w-full overflow-hidden rounded-full bg-[#141415]/15">
+            <span
+              className={cn(
+                'block h-1 w-full overflow-hidden rounded-full',
+                dark ? 'bg-white/20' : 'bg-[#141415]/15',
+              )}
+            >
               <span
                 ref={isActive ? activeFillRef : undefined}
                 className={cn(
                   'block h-full w-full origin-left rounded-full',
-                  isCompleted && 'bg-[#141415]',
+                  isCompleted && (dark ? 'bg-[#F4F4F4]/85' : 'bg-[#141415]'),
                   !isActive && !isCompleted && 'bg-transparent',
                 )}
                 style={

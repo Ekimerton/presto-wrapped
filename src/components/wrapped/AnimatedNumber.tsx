@@ -22,6 +22,7 @@ interface AnimatedNumberProps {
   replayKey?: number;
   className?: string;
   centsClassName?: string;
+  currencySymbolClassName?: string;
   id?: string;
 }
 
@@ -53,6 +54,8 @@ function formatAnimatedValue(
 }
 
 function formatSplitCurrencyCents(raw: number): {
+  sign: string;
+  whole: string;
   dollars: string;
   cents: string;
 } {
@@ -60,10 +63,12 @@ function formatSplitCurrencyCents(raw: number): {
   const totalCents = Math.round(safe);
   const sign = totalCents < 0 ? '-' : '';
   const absCents = Math.abs(totalCents);
-  const whole = Math.floor(absCents / 100);
+  const whole = Math.floor(absCents / 100).toLocaleString('en-CA');
   const centsPadded = String(absCents % 100).padStart(2, '0');
   return {
-    dollars: `${sign}$${whole.toLocaleString('en-CA')}`,
+    sign,
+    whole,
+    dollars: `${sign}$${whole}`,
     cents: `.${centsPadded}`,
   };
 }
@@ -79,24 +84,30 @@ export function AnimatedNumber({
   replayKey = 0,
   className,
   centsClassName,
+  currencySymbolClassName,
   id,
 }: AnimatedNumberProps) {
   const ref = useRef<HTMLSpanElement | null>(null);
+  const symbolRef = useRef<HTMLSpanElement | null>(null);
   const dollarsRef = useRef<HTMLSpanElement | null>(null);
   const centsRef = useRef<HTMLSpanElement | null>(null);
   const isInView = useInView(ref, { once: true, amount: 0.25 });
   const prefersReducedMotion = useReducedMotion();
   const shouldAnimate = immediate || isInView;
   const isSplitCents = format === 'currency-cents' && Boolean(centsClassName);
+  const isSplitSymbol = isSplitCents && Boolean(currencySymbolClassName);
 
   const safeValue = Number.isFinite(value) ? value : 0;
   const motionVal = useMotionValue(prefersReducedMotion ? safeValue : 0);
   const [initialText] = useState<string>(() =>
     formatAnimatedValue(prefersReducedMotion ? safeValue : 0, format),
   );
-  const [initialSplit] = useState<{ dollars: string; cents: string }>(() =>
-    formatSplitCurrencyCents(prefersReducedMotion ? safeValue : 0),
-  );
+  const [initialSplit] = useState<{
+    sign: string;
+    whole: string;
+    dollars: string;
+    cents: string;
+  }>(() => formatSplitCurrencyCents(prefersReducedMotion ? safeValue : 0));
 
   const prevValueRef = useRef<number>(0);
   const prevReplayKeyRef = useRef<number>(replayKey);
@@ -106,7 +117,14 @@ export function AnimatedNumber({
     function writeFormattedValue(rawVal: number) {
       if (isSplitCents) {
         const split = formatSplitCurrencyCents(rawVal);
-        if (dollarsRef.current) {
+        if (isSplitSymbol) {
+          if (symbolRef.current) {
+            symbolRef.current.textContent = `${split.sign}$`;
+          }
+          if (dollarsRef.current) {
+            dollarsRef.current.textContent = split.whole;
+          }
+        } else if (dollarsRef.current) {
           dollarsRef.current.textContent = split.dollars;
         }
         if (centsRef.current) {
@@ -200,6 +218,7 @@ export function AnimatedNumber({
     safeValue,
     format,
     isSplitCents,
+    isSplitSymbol,
     duration,
     delay,
     sound,
@@ -217,9 +236,21 @@ export function AnimatedNumber({
       <span
         ref={ref}
         id={id}
-        className={cn('tabular-nums', mono && 'font-mono', className)}
+        className={cn(
+          isSplitSymbol && 'inline-flex items-start',
+          'tabular-nums',
+          mono && 'font-mono',
+          className,
+        )}
       >
-        <span ref={dollarsRef}>{displaySplit.dollars}</span>
+        {isSplitSymbol ? (
+          <span ref={symbolRef} className={currencySymbolClassName}>
+            {displaySplit.sign}$
+          </span>
+        ) : null}
+        <span ref={dollarsRef}>
+          {isSplitSymbol ? displaySplit.whole : displaySplit.dollars}
+        </span>
         <span ref={centsRef} className={centsClassName}>
           {displaySplit.cents}
         </span>

@@ -234,6 +234,10 @@ export function getSlideTextRevealCueDelaysMs(
     return [beat1Ms, beat2Ms, line2Ms, beat3Ms];
   }
 
+  if (slide.id === 'finale') {
+    return [beat1Ms, Math.min(beat2Ms, 450)];
+  }
+
   return [beat1Ms, beat2Ms, beat3Ms];
 }
 

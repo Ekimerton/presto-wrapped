@@ -6,10 +6,12 @@ import {
 } from 'framer-motion';
 import {
   ArrowLeft,
+  Check,
   LayoutList,
   Pause,
   Play,
   RotateCcw,
+  Share,
 } from 'lucide-react';
 import {
   useCallback,
@@ -43,6 +45,10 @@ import {
   type WrappedSummary,
 } from '@/wrappedStats.ts';
 import { AnimatedNumber } from './AnimatedNumber.tsx';
+import {
+  buildShareCardData,
+  shareOrDownloadWrappedCard,
+} from './shareCard.ts';
 import {
   buildWrappedSlides,
   CONTENT_BEAT4_OFFSET_SEC,
@@ -96,22 +102,6 @@ const slideMotionVariants = {
 
 function formatCad(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
-}
-
-function getCompactCadAnimatedProps(cents: number): {
-  value: number;
-  format: 'currency-dollars' | 'currency-cents';
-} {
-  if (cents >= 10000) {
-    return {
-      value: Math.round(cents / 100),
-      format: 'currency-dollars',
-    };
-  }
-  return {
-    value: cents,
-    format: 'currency-cents',
-  };
 }
 
 function getPeriodCopyParts(period: WrappedPeriod): {
@@ -811,6 +801,10 @@ export function WrappedSlideshow({
   const [direction, setDirection] = useState<1 | -1>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [slideRunKey, setSlideRunKey] = useState<number>(0);
+  const [shareState, setShareState] = useState<{
+    status: 'idle' | 'working' | 'saved';
+    key: string;
+  }>({ status: 'idle', key: '' });
   const [viewportMetrics, setViewportMetrics] = useState<{
     stageHeight: number;
     headerHeight: number;
@@ -940,6 +934,37 @@ export function WrappedSlideshow({
       playTtcDoorCloseSound();
     }
   }, [currentSlide?.isFlair, soundEnabled]);
+
+  const isFinaleSlide = currentSlide?.id === 'finale';
+  const shareRunKey = `${currentSlide?.id ?? ''}-${slideRunKey}`;
+  const activeShareStatus =
+    shareState.key === shareRunKey ? shareState.status : 'idle';
+
+  const handleShareCard = useCallback(async () => {
+    const targetKey = shareRunKey;
+    if (activeShareStatus === 'working') return;
+    setShareState({ status: 'working', key: targetKey });
+    try {
+      const outcome = await shareOrDownloadWrappedCard(
+        summary,
+        effectivePeriod,
+      );
+      if (outcome === 'cancelled') {
+        setShareState({ status: 'idle', key: targetKey });
+        return;
+      }
+      setShareState({ status: 'saved', key: targetKey });
+      window.setTimeout(() => {
+        setShareState((prev) =>
+          prev.key === targetKey && prev.status === 'saved'
+            ? { status: 'idle', key: targetKey }
+            : prev,
+        );
+      }, 2200);
+    } catch {
+      setShareState({ status: 'idle', key: targetKey });
+    }
+  }, [activeShareStatus, effectivePeriod, shareRunKey, summary]);
 
   const scatteredTiles = useMemo(
     () => (currentSlide ? getScatteredTilesForSlide(currentSlide.id) : []),
@@ -2263,215 +2288,332 @@ export function WrappedSlideshow({
       }
 
       case 'finale': {
-        const topMode = rankedModes[0];
-        const topStation = summary.topSubwayStations[0];
-        const topHighlight = topStation
-          ? { label: 'Top Station', value: toStationProseName(topStation.label) }
-          : summary.topTrips[0]
-            ? { label: 'Top Stop', value: toShortLocationLabel(summary.topTrips[0].label) }
-            : null;
-        const fareAnimated = getCompactCadAnimatedProps(summary.totalSpentCents);
-        const savingsAnimated = getCompactCadAnimatedProps(
-          summary.estimatedTransferSavingsCents,
+        const card = buildShareCardData(summary, effectivePeriod);
+        const faresCharCount =
+          card.faresPaid.dollars.length + card.faresPaid.cents.length + 1;
+        const totalTapsSize = compact
+          ? card.totalTapsText.length >= 5
+            ? 'text-[36px]'
+            : 'text-[44px]'
+          : card.totalTapsText.length >= 5
+            ? 'text-[42px]'
+            : 'text-[52px]';
+        const faresSize = compact
+          ? faresCharCount >= 8
+            ? 'text-[32px]'
+            : faresCharCount >= 6
+              ? 'text-[38px]'
+              : 'text-[44px]'
+          : faresCharCount >= 8
+            ? 'text-[38px]'
+            : faresCharCount >= 6
+              ? 'text-[44px]'
+              : 'text-[52px]';
+        const timeSize = compact ? 'text-[38px]' : 'text-[46px]';
+        const statLabelClass = cn(
+          'font-display mt-1.5 text-center leading-tight font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
+          compact ? 'text-[11px]' : 'text-[13px]',
         );
-        const metricTimings = [0, 0.06, 0.12, 0.18].map((frac) => {
-          const offset = slideTimings.beat2AnimDurationSec * frac;
-          return {
-            delay: slideTimings.beat2DelaySec + offset,
-            duration: Math.max(0.4, slideTimings.beat2AnimDurationSec - offset),
-          };
-        });
+        const highlightLabelClass = cn(
+          'font-display font-extrabold tracking-[0.04em] text-[#A2ED86] uppercase',
+          compact ? 'text-[12px]' : 'text-[14px]',
+        );
+        const highlightValueClass = (text: string) =>
+          cn(
+            'font-display mt-0.5 leading-[1.12] font-black tracking-tight text-[#F4F4F4] uppercase',
+            text.length > 22
+              ? compact
+                ? 'text-[17px]'
+                : 'text-[19px]'
+              : text.length > 15
+                ? compact
+                  ? 'text-[19px]'
+                  : 'text-[22px]'
+                : compact
+                  ? 'text-[21px]'
+                  : 'text-[25px]',
+          );
 
         return (
           <div
             key={`finale-${slideRunKey}`}
             className={cn(
-              'flex min-h-0 flex-1 flex-col justify-start px-6',
-              compact ? 'gap-4 pb-4' : 'gap-7 pb-10',
+              'flex min-h-0 flex-1 flex-col justify-between bg-[#111B13] text-[#F4F4F4]',
+              compact ? 'pt-1.5' : 'pt-2.5',
             )}
-            style={contentTopStyle}
           >
-            <p
-              className={cn(
-                'wrapped-beat-1 font-display max-w-[330px] leading-snug font-bold text-[#141415]',
-                compact ? 'text-[21px]' : 'text-2xl',
-              )}
-            >
-              What a ride across the GTA. Here’s your {periodCopy.wrappedTitle}
-              …
-            </p>
-
-            <div
-              className={cn(
-                'wrapped-beat-2 grid grid-cols-2',
-                compact ? 'gap-x-5 gap-y-4' : 'gap-x-6 gap-y-7',
-              )}
-            >
-              <div>
+            <div>
+              <div
+                className={cn(
+                  'flex items-center justify-between gap-4 px-7',
+                  compact ? 'pb-3' : 'pb-4',
+                )}
+              >
+                <img
+                  src="/logo-dark.png"
+                  alt="PRESTO Wrapped"
+                  className={cn('w-auto select-none', compact ? 'h-[46px]' : 'h-[56px]')}
+                />
                 <div
                   className={cn(
-                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
-                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
+                    'font-display text-right leading-[0.86] font-black tracking-tight text-[#F4F4F4] uppercase tabular-nums',
+                    card.yearLines[0].length <= 2
+                      ? compact
+                        ? 'text-[28px]'
+                        : 'text-[34px]'
+                      : compact
+                        ? 'text-[21px]'
+                        : 'text-[25px]',
                   )}
                 >
-                  <AnimatedNumber
-                    value={summary.totalTaps}
-                    duration={metricTimings[0].duration}
-                    delay={metricTimings[0].delay}
-                    immediate
-                    mono={false}
-                    sound
-                    replayKey={slideRunKey}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    'font-display font-bold text-[#141415]/75',
-                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
-                  )}
-                >
-                  Total Taps
+                  <div>{card.yearLines[0]}</div>
+                  {card.yearLines[1] ? <div>{card.yearLines[1]}</div> : null}
                 </div>
               </div>
 
-              <div>
-                <div
-                  className={cn(
-                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
-                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
-                  )}
-                >
-                  <AnimatedNumber
-                    value={fareAnimated.value}
-                    format={fareAnimated.format}
-                    duration={metricTimings[1].duration}
-                    delay={metricTimings[1].delay}
-                    immediate
-                    mono={false}
-                    replayKey={slideRunKey}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    'font-display font-bold text-[#141415]/75',
-                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
-                  )}
-                >
-                  Fares Paid
-                </div>
-              </div>
-
-              <div>
-                <div
-                  className={cn(
-                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
-                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
-                  )}
-                >
-                  <AnimatedNumber
-                    value={summary.freeTransferCount}
-                    duration={metricTimings[2].duration}
-                    delay={metricTimings[2].delay}
-                    immediate
-                    mono={false}
-                    replayKey={slideRunKey}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    'font-display font-bold text-[#141415]/75',
-                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
-                  )}
-                >
-                  Free Transfers
-                </div>
-              </div>
-
-              <div>
-                <div
-                  className={cn(
-                    'font-display leading-none font-black tracking-tight text-[#7A232B] tabular-nums',
-                    compact ? 'text-[36px]' : 'text-[44px] sm:text-[48px]',
-                  )}
-                >
-                  <AnimatedNumber
-                    value={savingsAnimated.value}
-                    format={savingsAnimated.format}
-                    duration={metricTimings[3].duration}
-                    delay={metricTimings[3].delay}
-                    immediate
-                    mono={false}
-                    replayKey={slideRunKey}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    'font-display font-bold text-[#141415]/75',
-                    compact ? 'mt-1 text-base' : 'mt-1.5 text-lg',
-                  )}
-                >
-                  Transfer Savings
-                </div>
+              <div className="w-full shrink-0 space-y-[4px]" aria-hidden="true">
+                <div className="h-[5px] w-full bg-[#F4F4F4]" />
+                <div className="h-[5px] w-full bg-[#A2ED86]" />
               </div>
             </div>
 
-            <p
+            <div
               className={cn(
-                'wrapped-beat-3 font-display leading-snug font-bold text-[#141415]/85',
-                compact ? 'text-[17px]' : 'text-xl',
+                'flex min-h-0 flex-1 flex-col justify-evenly px-7',
+                compact ? 'py-2.5' : 'py-4',
               )}
             >
-              {topHighlight ? (
-                <>
-                  {topHighlight.label}:{' '}
-                  <span className="font-black text-[#7A232B]">
-                    {topHighlight.value}
-                  </span>{' '}
-                  ·{' '}
-                </>
-              ) : null}
-              {topMode ? <>Top Mode: {topMode.label} · </> : null}
-              {summary.persona.title === summary.secondaryPersona.title
-                ? `Persona: ${summary.persona.title}.`
-                : `Personas: ${summary.persona.title} · ${summary.secondaryPersona.title}.`}
-            </p>
+              <div
+                className={cn(
+                  'grid grid-cols-2 gap-x-4',
+                  compact ? 'gap-y-4' : 'gap-y-7',
+                )}
+              >
+                <div className="flex flex-col items-center">
+                  <div
+                    className={cn(
+                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      totalTapsSize,
+                    )}
+                  >
+                    <AnimatedNumber
+                      value={summary.totalTaps}
+                      duration={1.3}
+                      delay={0.12}
+                      immediate
+                      mono={false}
+                      sound
+                      replayKey={slideRunKey}
+                    />
+                  </div>
+                  <div className={statLabelClass}>TOTAL TAPS</div>
+                </div>
 
-            <div
-              className="wrapped-beat-3 flex flex-wrap items-center gap-2 pt-1"
-              data-no-slide-nav
-            >
-              <button
-                id="wrapped-replay-slide-btn"
-                type="button"
-                data-cuelume-tap
-                onClick={onReplay}
-                className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#7A232B] px-3.5 text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-90"
+                <div className="flex flex-col items-center">
+                  <div
+                    className={cn(
+                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      faresSize,
+                    )}
+                  >
+                    <AnimatedNumber
+                      value={summary.totalSpentCents}
+                      format="currency-cents"
+                      duration={1.3}
+                      delay={0.18}
+                      immediate
+                      mono={false}
+                      replayKey={slideRunKey}
+                      currencySymbolClassName="mt-[0.12em] mr-0.5 text-[0.54em] leading-none font-black"
+                      centsClassName="mt-[0.12em] ml-0.5 text-[0.54em] leading-none font-black"
+                    />
+                  </div>
+                  <div className={statLabelClass}>FARES PAID</div>
+                </div>
+
+                <div className="flex flex-col items-center">
+                  <div
+                    className={cn(
+                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      timeSize,
+                    )}
+                  >
+                    {card.earliestTap ? (
+                      <span className="inline-flex items-start">
+                        <AnimatedClockTime
+                          clock={card.earliestTap.clock}
+                          delay={0.24}
+                          duration={1.2}
+                          replayKey={slideRunKey}
+                          prefersReducedMotion={isReduced}
+                        />
+                        {card.earliestTap.meridiem ? (
+                          <span className="mt-[0.14em] ml-0.5 text-[0.42em] leading-none font-black">
+                            {card.earliestTap.meridiem}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </div>
+                  <div className={statLabelClass}>EARLIEST TAP</div>
+                </div>
+
+                <div className="flex flex-col items-center">
+                  <div
+                    className={cn(
+                      'font-display leading-none font-black tracking-tight text-[#F4F4F4] tabular-nums',
+                      timeSize,
+                    )}
+                  >
+                    {card.latestTap ? (
+                      <span className="inline-flex items-start">
+                        <AnimatedClockTime
+                          clock={card.latestTap.clock}
+                          delay={0.3}
+                          duration={1.2}
+                          replayKey={slideRunKey}
+                          prefersReducedMotion={isReduced}
+                        />
+                        {card.latestTap.meridiem ? (
+                          <span className="mt-[0.14em] ml-0.5 text-[0.42em] leading-none font-black">
+                            {card.latestTap.meridiem}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </div>
+                  <div className={statLabelClass}>LATEST TAP</div>
+                </div>
+              </div>
+
+              <motion.div
+                initial={isReduced ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: isReduced ? 0 : 0.4,
+                  delay: isReduced ? 0 : 0.45,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className={cn('flex flex-col', compact ? 'gap-3' : 'gap-4.5')}
               >
-                <RotateCcw className="size-3.5" />
-                Replay
-              </button>
-              <button
-                id="wrapped-all-stats-slide-btn"
-                type="button"
-                data-cuelume-tap
-                onClick={onSwitchToAllPage}
-                className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#141415]/20 bg-[#F6F5F0]/90 px-3.5 text-xs font-bold text-[#141415] transition-colors hover:bg-[#ECEAE2]"
+                {card.topStation ? (
+                  <div>
+                    <div className={highlightLabelClass}>
+                      {card.topStation.label}
+                    </div>
+                    <div className={highlightValueClass(card.topStation.value)}>
+                      {card.topStation.value}
+                    </div>
+                  </div>
+                ) : null}
+
+                {card.topBusRoute ? (
+                  <div>
+                    <div className={highlightLabelClass}>
+                      {card.topBusRoute.label}
+                    </div>
+                    <div className={highlightValueClass(card.topBusRoute.value)}>
+                      {card.topBusRoute.value}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div>
+                  <div className={highlightLabelClass}>
+                    {card.personas.label}
+                  </div>
+                  <div
+                    className={cn(
+                      'font-display mt-0.5 leading-[1.12] font-black tracking-tight text-[#F4F4F4] uppercase',
+                      compact ? 'text-[19px]' : 'text-[22px]',
+                    )}
+                  >
+                    {card.personas.lines.map((line) => (
+                      <div key={line}>{line}</div>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+
+            <div className="shrink-0">
+              <div className="w-full space-y-[4px]" aria-hidden="true">
+                <div className="h-[5px] w-full bg-[#F4F4F4]" />
+                <div className="h-[5px] w-full bg-[#A2ED86]" />
+              </div>
+
+              <div
+                className={cn(
+                  'flex items-center justify-between gap-2 px-5 sm:px-6',
+                  compact ? 'pt-2.5 pb-2.5' : 'pt-3 pb-3.5',
+                )}
+                data-no-slide-nav
               >
-                <LayoutList className="size-3.5" />
-                All Stats
-              </button>
-              {onExit ? (
-                <button
-                  id="wrapped-finale-exit-btn"
-                  type="button"
-                  data-cuelume-close
-                  onClick={onExit}
-                  className="font-display inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#141415]/75 transition-colors hover:bg-[#141415]/8 hover:text-[#141415]"
-                >
-                  <ArrowLeft className="size-3.5" />
-                  Back
-                </button>
-              ) : null}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    id="wrapped-share-card-btn"
+                    type="button"
+                    data-cuelume-tap
+                    disabled={activeShareStatus === 'working'}
+                    onClick={handleShareCard}
+                    className="font-display inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[#A2ED86] px-3 text-xs font-extrabold text-[#111B13] shadow-xs transition-opacity hover:opacity-90 disabled:opacity-65"
+                  >
+                    {activeShareStatus === 'saved' ? (
+                      <Check className="size-3.5" />
+                    ) : (
+                      <Share className="size-3.5" />
+                    )}
+                    {activeShareStatus === 'working'
+                      ? 'Saving…'
+                      : activeShareStatus === 'saved'
+                        ? 'Saved!'
+                        : 'Share'}
+                  </button>
+                  <button
+                    id="wrapped-replay-slide-btn"
+                    type="button"
+                    data-cuelume-tap
+                    aria-label="Replay slideshow"
+                    title="Replay"
+                    onClick={onReplay}
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/8 text-[#F4F4F4]/85 transition-colors hover:bg-white/15 hover:text-white"
+                  >
+                    <RotateCcw className="size-3.5" />
+                  </button>
+                  <button
+                    id="wrapped-all-stats-slide-btn"
+                    type="button"
+                    data-cuelume-tap
+                    aria-label="All stats"
+                    title="All Stats"
+                    onClick={onSwitchToAllPage}
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/8 text-[#F4F4F4]/85 transition-colors hover:bg-white/15 hover:text-white"
+                  >
+                    <LayoutList className="size-3.5" />
+                  </button>
+                  {onExit ? (
+                    <button
+                      id="wrapped-finale-exit-btn"
+                      type="button"
+                      data-cuelume-close
+                      aria-label="Back"
+                      title="Back"
+                      onClick={onExit}
+                      className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/8 text-[#F4F4F4]/85 transition-colors hover:bg-white/15 hover:text-white"
+                    >
+                      <ArrowLeft className="size-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+
+                <span className="font-display text-[11px] font-black tracking-[0.04em] text-[#F4F4F4] uppercase sm:text-xs">
+                  {card.footerDomain}
+                </span>
+              </div>
             </div>
           </div>
         );
@@ -2482,10 +2624,19 @@ export function WrappedSlideshow({
   return (
     <MobilePhoneFrame
       outerAriaLabel="PRESTO Wrapped slideshow"
-      backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
+      backdropClassName={
+        isFinaleSlide
+          ? 'bg-[#111B13] sm:bg-[#E7E4DC]'
+          : 'bg-[#F6F5F0] sm:bg-[#E7E4DC]'
+      }
       frameRef={stageRef}
       frameId="wrapped-slide-stage"
-      frameClassName="font-wrapped-sans cursor-pointer bg-[#F6F5F0] text-[#141415] select-none"
+      frameClassName={cn(
+        'font-wrapped-sans cursor-pointer select-none transition-colors duration-200',
+        isFinaleSlide
+          ? 'bg-[#111B13] text-[#F4F4F4]'
+          : 'bg-[#F6F5F0] text-[#141415]',
+      )}
       desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
       frameProps={{
         onClick: handleStageClick,
@@ -2494,57 +2645,61 @@ export function WrappedSlideshow({
       }}
     >
         {/* z-0: Colored TTC Ceramic Tiles (bands on flair + scattered tiles aligned to 6x36 grid) */}
-        <div
-          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
-          aria-hidden="true"
-        >
-          {currentSlide?.isFlair ? (
-            <>
-              <div
-                className="absolute inset-x-0 h-[36px]"
-                style={{
-                  top: `${tileLayout.band1TopPx}px`,
-                  backgroundColor: activeAccent,
-                }}
-              />
-              <div
-                className="absolute inset-x-0 h-[180px]"
-                style={{
-                  top: `${tileLayout.band2TopPx}px`,
-                  backgroundColor: activeAccent,
-                }}
-              />
-              <div
-                className="absolute inset-x-0 h-[36px]"
-                style={{
-                  top: `${tileLayout.band3TopPx}px`,
-                  backgroundColor: activeAccent,
-                }}
-              />
-            </>
-          ) : null}
-
-          {visibleScatteredTiles.map((tile, idx) => (
+        {!isFinaleSlide ? (
+          <>
             <div
-              key={`${currentSlide?.id ?? 'slide'}-${tile.col}-${tile.row}-${idx}`}
-              className="absolute h-[36px]"
-              style={{
-                left: `calc(${tile.col} * 100% / 6)`,
-                width: 'calc(100% / 6)',
-                top: `${tile.row * 36}px`,
-                backgroundColor:
-                  tile.tone === 'secondary' ? activeSecondary : activeAccent,
-                opacity: tile.opacity,
-              }}
-            />
-          ))}
-        </div>
+              className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+              aria-hidden="true"
+            >
+              {currentSlide?.isFlair ? (
+                <>
+                  <div
+                    className="absolute inset-x-0 h-[36px]"
+                    style={{
+                      top: `${tileLayout.band1TopPx}px`,
+                      backgroundColor: activeAccent,
+                    }}
+                  />
+                  <div
+                    className="absolute inset-x-0 h-[180px]"
+                    style={{
+                      top: `${tileLayout.band2TopPx}px`,
+                      backgroundColor: activeAccent,
+                    }}
+                  />
+                  <div
+                    className="absolute inset-x-0 h-[36px]"
+                    style={{
+                      top: `${tileLayout.band3TopPx}px`,
+                      backgroundColor: activeAccent,
+                    }}
+                  />
+                </>
+              ) : null}
 
-        {/* z-10: TTC Ceramic Tile Mortar Grid Overlay */}
-        <div
-          className="ttc-mortar pointer-events-none absolute inset-0 z-10"
-          aria-hidden="true"
-        />
+              {visibleScatteredTiles.map((tile, idx) => (
+                <div
+                  key={`${currentSlide?.id ?? 'slide'}-${tile.col}-${tile.row}-${idx}`}
+                  className="absolute h-[36px]"
+                  style={{
+                    left: `calc(${tile.col} * 100% / 6)`,
+                    width: 'calc(100% / 6)',
+                    top: `${tile.row * 36}px`,
+                    backgroundColor:
+                      tile.tone === 'secondary' ? activeSecondary : activeAccent,
+                    opacity: tile.opacity,
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* z-10: TTC Ceramic Tile Mortar Grid Overlay */}
+            <div
+              className="ttc-mortar pointer-events-none absolute inset-0 z-10"
+              aria-hidden="true"
+            />
+          </>
+        ) : null}
 
         {/* z-20: Minimal Slim Top Story Progress Bar ONLY */}
         <header
@@ -2557,8 +2712,13 @@ export function WrappedSlideshow({
             currentIndex={safeIndex}
             durationMs={activeSlideDurationMs}
             activeColor={
-              currentSlide?.section === 'intro' ? activeSecondary : activeAccent
+              isFinaleSlide
+                ? '#A2ED86'
+                : currentSlide?.section === 'intro'
+                  ? activeSecondary
+                  : activeAccent
             }
+            dark={isFinaleSlide}
             isPaused={isPaused}
             runKey={replayKey + slideRunKey}
             milestoneAtMs={flairDoorSchedule?.playCloseAtMs ?? null}
@@ -2569,33 +2729,37 @@ export function WrappedSlideshow({
         </header>
 
         {/* Persistent PRESTO Wrapped logo tucked neatly below the progress bar */}
-        <div
-          className="pointer-events-none absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] left-4 z-30 flex h-7 items-center select-none sm:top-7"
-        >
-          <img
-            id="wrapped-slide-logo"
-            src="/logo-light.png?v=2"
-            alt="PRESTO Wrapped"
-            className="h-[22px] w-auto sm:h-6"
-          />
-        </div>
+        {!isFinaleSlide ? (
+          <div
+            className="pointer-events-none absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] left-4 z-30 flex h-7 items-center select-none sm:top-7"
+          >
+            <img
+              id="wrapped-slide-logo"
+              src="/logo-light.png?v=2"
+              alt="PRESTO Wrapped"
+              className="h-[22px] w-auto sm:h-6"
+            />
+          </div>
+        ) : null}
 
         {/* Discreet pause/unpause trigger tucked neatly below the progress bar */}
-        <button
-          id="wrapped-play-pause-btn"
-          type="button"
-          data-no-slide-nav
-          aria-pressed={isPaused}
-          aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
-          onClick={togglePaused}
-          className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/70 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7"
-        >
-          {isPaused ? (
-            <Play className="size-3.5" />
-          ) : (
-            <Pause className="size-3.5" />
-          )}
-        </button>
+        {!isFinaleSlide ? (
+          <button
+            id="wrapped-play-pause-btn"
+            type="button"
+            data-no-slide-nav
+            aria-pressed={isPaused}
+            aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
+            onClick={togglePaused}
+            className="absolute top-[calc(1.75rem+env(safe-area-inset-top,0px))] right-3 z-30 inline-flex size-7 items-center justify-center rounded-full border border-[#141415]/10 bg-[#F6F5F0]/75 text-[#141415]/70 backdrop-blur-xs transition-colors hover:bg-[#F6F5F0] hover:text-[#141415] sm:top-7"
+          >
+            {isPaused ? (
+              <Play className="size-3.5" />
+            ) : (
+              <Pause className="size-3.5" />
+            )}
+          </button>
+        ) : null}
 
         {/* z-20: Main White Tile Slide Content */}
         <main
