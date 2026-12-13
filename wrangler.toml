@@ -3,7 +3,7 @@ main = "worker/index.ts"
 compatibility_date = "2026-12-05"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
-preview_urls = false
+preview_urls = true
 previews = { }
 routes = [
   { pattern = "prestowrapped.com", custom_domain = true },
