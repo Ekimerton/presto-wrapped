@@ -155,8 +155,8 @@ describe('slideshow helpers', () => {
     expect(slides2026[0]).toMatchObject({
       id: 'flair-intro',
       section: 'intro',
-      accentColor: '#B5D36A',
-      secondaryColor: '#155748',
+      accentColor: '#1F4528',
+      secondaryColor: '#A2ED86',
       isFlair: true,
       eyebrow: 'Now Boarding',
       flairTitle: '2026 WRAPPED',
@@ -164,8 +164,8 @@ describe('slideshow helpers', () => {
     expect(slides2026[1]).toMatchObject({
       id: 'intro',
       section: 'intro',
-      accentColor: '#B5D36A',
-      secondaryColor: '#155748',
+      accentColor: '#1F4528',
+      secondaryColor: '#A2ED86',
       isFlair: false,
       title: 'Across the GTA',
     });

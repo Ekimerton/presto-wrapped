@@ -4,6 +4,7 @@ compatibility_date = "2026-12-05"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = false
+previews = { }
 routes = [
   { pattern = "prestowrapped.com", custom_domain = true },
   { pattern = "www.prestowrapped.com", custom_domain = true },

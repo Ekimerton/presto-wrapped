@@ -85,7 +85,7 @@ export function App() {
     if (typeof document === 'undefined') return;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', '#F6F5F0');
+      ?.setAttribute('content', '#111B13');
   }, [activeView, dataset, syncSession]);
 
   const launchWrapped = useCallback((period: WrappedPeriod) => {

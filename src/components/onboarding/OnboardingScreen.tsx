@@ -171,15 +171,15 @@ export function OnboardingScreen({
 
   return (
     <MobilePhoneFrame
-      backdropClassName="bg-[#F6F5F0] sm:bg-[#E7E4DC]"
-      frameClassName="font-wrapped-sans bg-[#F6F5F0] text-[#141415]"
-      desktopFrameClassName="shadow-[0_24px_70px_rgba(20,20,21,0.18)] ring-[#141415]/10"
+      backdropClassName="bg-[#111B13] sm:bg-[#090F0A]"
+      frameClassName="font-wrapped-sans bg-[#111B13] text-[#F4F4F4]"
+      desktopFrameClassName="shadow-[0_24px_70px_rgba(0,0,0,0.65)] ring-white/12"
     >
       <main className="flex min-h-0 flex-1 flex-col justify-start px-6 pt-[calc(2rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pt-9 sm:pb-7 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-3">
         {/* Row 1: Persistent Brand Bar */}
         <div className="flex h-8 shrink-0 items-center justify-between gap-2 [@media(max-height:700px)]:h-7">
           <img
-            src="/logo-light.png?v=2"
+            src="/logo-dark.png"
             alt="PRESTO Wrapped"
             className="h-8 w-auto shrink-0 select-none [@media(max-height:700px)]:h-7"
           />
@@ -189,7 +189,7 @@ export function OnboardingScreen({
               id="ready-switch-account-btn"
               type="button"
               onClick={onSwitchAccount}
-              className="font-wrapped-mono cursor-pointer text-[11px] font-medium text-[#141415]/45 transition-colors hover:text-[#141415]/85"
+              className="font-wrapped-mono cursor-pointer text-[11px] font-medium text-[#F4F4F4]/55 transition-colors hover:text-[#F4F4F4]"
             >
               {syncMode === 'demo' ? 'Connect real card' : 'Sign out'}
             </button>
@@ -231,7 +231,7 @@ export function OnboardingScreen({
               >
                 <p
                   id="login-intro-copy"
-                  className="text-sm leading-snug text-[#141415]/65 [@media(max-height:700px)]:text-xs"
+                  className="text-sm leading-snug text-[#F4F4F4]/72 [@media(max-height:700px)]:text-xs"
                 >
                   Sign in with your PRESTO account to see your {yearLabel} transit recap.
                 </p>
@@ -240,7 +240,7 @@ export function OnboardingScreen({
                   <div
                     id="sync-error-alert"
                     role="alert"
-                    className="rounded-xl border border-red-600/25 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800"
+                    className="rounded-xl border border-red-400/30 bg-red-950/60 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
                   >
                     {displayedError}
                   </div>
@@ -250,7 +250,7 @@ export function OnboardingScreen({
                   <div>
                     <label
                       htmlFor="presto-email"
-                      className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#141415]/85"
+                      className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#F4F4F4]/85"
                     >
                       PRESTO Account Email
                     </label>
@@ -264,7 +264,7 @@ export function OnboardingScreen({
                       spellCheck={false}
                       placeholder="you@example.com"
                       disabled={isAuthenticating}
-                      className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
+                      className="w-full rounded-xl border border-white/14 bg-[#18261B] px-4 py-3.5 text-base leading-6 text-[#F4F4F4] shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-colors placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A2ED86]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required
@@ -274,7 +274,7 @@ export function OnboardingScreen({
                   <div>
                     <label
                       htmlFor="presto-password"
-                      className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#141415]/85"
+                      className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#F4F4F4]/85"
                     >
                       PRESTO Password
                     </label>
@@ -286,7 +286,7 @@ export function OnboardingScreen({
                         autoComplete="current-password"
                         placeholder="••••••••••••"
                         disabled={isAuthenticating}
-                        className="w-full rounded-xl border border-[#141415]/12 bg-white px-4 py-3.5 pr-16 text-base leading-6 text-[#141415] shadow-[0_1px_2px_rgba(20,20,21,0.04)] transition-colors placeholder:text-[#141415]/40 focus:border-[#1D5244] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5244]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
+                        className="w-full rounded-xl border border-white/14 bg-[#18261B] px-4 py-3.5 pr-16 text-base leading-6 text-[#F4F4F4] shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-colors placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A2ED86]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
@@ -297,7 +297,7 @@ export function OnboardingScreen({
                         disabled={isAuthenticating}
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#1D5244] transition-colors hover:text-[#155748] disabled:opacity-45"
+                        className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#A2ED86] transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
                       >
                         {showPassword ? 'Hide' : 'Show'}
                       </button>
@@ -307,7 +307,7 @@ export function OnboardingScreen({
                       type="button"
                       disabled={isAuthenticating}
                       onClick={() => setInfoOpen(true)}
-                      className="font-wrapped-mono mt-2 inline-flex items-center gap-1.5 text-xs text-[#1D5244] underline underline-offset-4 transition-colors hover:text-[#155748] disabled:opacity-45"
+                      className="font-wrapped-mono mt-2 inline-flex items-center gap-1.5 text-xs text-[#A2ED86] underline underline-offset-4 transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
                     >
                       About your login info
                     </button>
@@ -324,8 +324,8 @@ export function OnboardingScreen({
                     disabled={isAuthenticating || !email.trim() || !password}
                     className={
                       isAuthenticating
-                        ? 'font-display presto-lime-btn-shadow presto-btn-shimmer relative flex w-full cursor-wait items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-colors [@media(max-height:700px)]:py-3'
-                        : 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-colors hover:bg-[#C0D87C] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:py-3'
+                        ? 'font-display presto-lime-btn-shadow presto-btn-shimmer relative flex w-full cursor-wait items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-colors [@media(max-height:700px)]:py-3'
+                        : 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:py-3'
                     }
                   >
                     {isAuthenticating ? (
@@ -378,10 +378,10 @@ export function OnboardingScreen({
                           <span
                             className={
                               step.status === 'done'
-                                ? 'font-wrapped-mono w-4 shrink-0 text-center font-bold text-[#1D5244]'
+                                ? 'font-wrapped-mono w-4 shrink-0 text-center font-bold text-[#A2ED86]'
                                 : step.status === 'active'
-                                  ? 'font-wrapped-mono w-4 shrink-0 animate-pulse text-center font-bold text-[#1D5244]'
-                                  : 'font-wrapped-mono w-4 shrink-0 text-center font-bold text-[#141415]/25'
+                                  ? 'font-wrapped-mono w-4 shrink-0 animate-pulse text-center font-bold text-[#A2ED86]'
+                                  : 'font-wrapped-mono w-4 shrink-0 text-center font-bold text-[#F4F4F4]/25'
                             }
                             aria-hidden="true"
                           >
@@ -390,8 +390,8 @@ export function OnboardingScreen({
                           <span
                             className={
                               step.status === 'pending'
-                                ? 'text-[#141415]/40'
-                                : 'text-[#141415]/85'
+                                ? 'text-[#F4F4F4]/40'
+                                : 'text-[#F4F4F4]/90'
                             }
                           >
                             {step.label}
@@ -400,10 +400,10 @@ export function OnboardingScreen({
                         <span
                           className={
                             step.status === 'done'
-                              ? 'font-wrapped-mono shrink-0 text-[11px] font-bold text-[#1D5244]'
+                              ? 'font-wrapped-mono shrink-0 text-[11px] font-bold text-[#A2ED86]'
                               : step.status === 'active'
-                                ? 'font-wrapped-mono shrink-0 text-[11px] font-bold text-[#1D5244]/90'
-                                : 'font-wrapped-mono shrink-0 text-[11px] font-bold text-[#141415]/35'
+                                ? 'font-wrapped-mono shrink-0 text-[11px] font-bold text-[#A2ED86]/90'
+                                : 'font-wrapped-mono shrink-0 text-[11px] font-bold text-[#F4F4F4]/35'
                           }
                         >
                           {step.badge}
@@ -421,7 +421,7 @@ export function OnboardingScreen({
                     }
                     animate={{ opacity: 1, y: 0 }}
                     transition={panelTransition}
-                    className="mt-4 text-[14px] leading-relaxed text-[#141415]/65 [@media(max-height:700px)]:mt-2.5 [@media(max-height:700px)]:text-[13px]"
+                    className="mt-4 text-[14px] leading-relaxed text-[#F4F4F4]/70 [@media(max-height:700px)]:mt-2.5 [@media(max-height:700px)]:text-[13px]"
                   >
                     {readyWhimsyCopy}
                   </motion.p>
@@ -436,8 +436,8 @@ export function OnboardingScreen({
                     onClick={onGetStarted}
                     className={
                       isReady
-                        ? 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#B2CC6D] py-3.5 text-base font-black tracking-tight text-[#141415] transition-all hover:bg-[#C0D87C]'
-                        : 'font-display flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#B2CC6D]/35 py-3.5 text-base font-black tracking-tight text-[#141415]/50 transition-all'
+                        ? 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-all hover:bg-[#B5F39D]'
+                        : 'font-display flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-[#A2ED86]/20 py-3.5 text-base font-black tracking-tight text-[#F4F4F4]/45 transition-all'
                     }
                   >
                     {isReady ? (
@@ -460,8 +460,8 @@ export function OnboardingScreen({
                     onClick={onSeeAllTime}
                     className={
                       isReady
-                        ? 'font-display flex w-full cursor-pointer items-center justify-center py-2 text-xs font-bold text-[#141415]/60 transition-colors hover:text-[#1D5244]'
-                        : 'font-display pointer-events-none invisible flex w-full items-center justify-center py-2 text-xs font-bold text-[#141415]/60'
+                        ? 'font-display flex w-full cursor-pointer items-center justify-center py-2 text-xs font-bold text-[#F4F4F4]/65 transition-colors hover:text-[#A2ED86]'
+                        : 'font-display pointer-events-none invisible flex w-full items-center justify-center py-2 text-xs font-bold text-[#F4F4F4]/65'
                     }
                   >
                     See all time wrapped
@@ -476,7 +476,7 @@ export function OnboardingScreen({
       {infoOpen ? (
         <div
           id="login-info-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#141415]/45 px-5 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-5 backdrop-blur-[3px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="login-info-title"
@@ -484,11 +484,11 @@ export function OnboardingScreen({
             if (e.target === e.currentTarget) setInfoOpen(false);
           }}
         >
-          <div className="max-h-[calc(100dvh-2.5rem)] w-full max-w-[340px] space-y-4 overflow-y-auto rounded-2xl border border-[#141415]/12 bg-white p-5 text-[#141415] shadow-2xl">
+          <div className="max-h-[calc(100dvh-2.5rem)] w-full max-w-[340px] space-y-4 overflow-y-auto rounded-2xl border border-white/14 bg-[#17241A] p-5 text-[#F4F4F4] shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <h2
                 id="login-info-title"
-                className="font-display text-xl leading-tight font-black text-[#141415]"
+                className="font-display text-xl leading-tight font-black text-[#F4F4F4]"
               >
                 About your login info
               </h2>
@@ -497,17 +497,17 @@ export function OnboardingScreen({
                 type="button"
                 onClick={() => setInfoOpen(false)}
                 aria-label="Close"
-                className="font-wrapped-mono px-1 text-lg leading-none text-[#141415]/55 transition-colors hover:text-[#141415]"
+                className="font-wrapped-mono px-1 text-lg leading-none text-[#F4F4F4]/55 transition-colors hover:text-[#F4F4F4]"
               >
                 ×
               </button>
             </div>
 
-            <div className="space-y-3 text-sm leading-relaxed text-[#141415]/75">
+            <div className="space-y-3 text-sm leading-relaxed text-[#F4F4F4]/75">
               <p>
                 Your email and password are sent once over HTTPS in memory to
                 pull your PRESTO tap history and are{' '}
-                <strong className="text-[#141415]">
+                <strong className="text-[#F4F4F4]">
                   never saved, logged, or stored
                 </strong>{' '}
                 on any server.
@@ -516,18 +516,18 @@ export function OnboardingScreen({
                 No long-lived refresh tokens are requested, and your trip
                 history stays locally in your browser.
               </p>
-              <p className="font-medium text-[#1D5244]">
+              <p className="font-medium text-[#A2ED86]">
                 Still, it’s always smart to be cautious with third-party tools.
               </p>
             </div>
 
-            <div className="border-t border-[#141415]/10 pt-3">
+            <div className="border-t border-white/12 pt-3">
               <button
                 id="custom-proxy-toggle"
                 type="button"
                 aria-expanded={showProxyField}
                 onClick={() => setShowProxyField((prev) => !prev)}
-                className="font-wrapped-mono inline-flex items-center gap-1.5 text-xs text-[#141415]/65 transition-colors hover:text-[#1D5244]"
+                className="font-wrapped-mono inline-flex items-center gap-1.5 text-xs text-[#F4F4F4]/65 transition-colors hover:text-[#A2ED86]"
               >
                 <span>{showProxyField ? '▾' : '▸'}</span>
                 <span>Use custom proxy URL (advanced)</span>
@@ -537,7 +537,7 @@ export function OnboardingScreen({
                 <div className="mt-2.5 space-y-2">
                   <label
                     htmlFor="custom-proxy-input"
-                    className="block text-[11px] font-semibold text-[#141415]/70"
+                    className="block text-[11px] font-semibold text-[#F4F4F4]/75"
                   >
                     Self-Hosted Cloudflare Proxy URL
                   </label>
@@ -548,12 +548,12 @@ export function OnboardingScreen({
                     autoCapitalize="none"
                     spellCheck={false}
                     placeholder="https://prestowrapped.com"
-                    className="font-wrapped-mono w-full rounded-lg border border-[#141415]/15 bg-[#F6F5F0] px-3 py-2 text-base text-[#141415] placeholder:text-[#141415]/35 focus:border-[#1D5244] focus:outline-none sm:text-xs"
+                    className="font-wrapped-mono w-full rounded-lg border border-white/15 bg-[#111B13] px-3 py-2 text-base text-[#F4F4F4] placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none sm:text-xs"
                     value={proxyInput}
                     onChange={(e) => setProxyInput(e.target.value)}
                     onBlur={handleSaveProxyFromModal}
                   />
-                  <p className="text-[11px] leading-snug text-[#141415]/50">
+                  <p className="text-[11px] leading-snug text-[#F4F4F4]/55">
                     Leave blank to use this site’s stateless{' '}
                     <span className="font-wrapped-mono">/api/sync</span>{' '}
                     endpoint.
@@ -569,7 +569,7 @@ export function OnboardingScreen({
                 handleSaveProxyFromModal();
                 setInfoOpen(false);
               }}
-              className="font-display w-full cursor-pointer rounded-xl bg-[#B2CC6D] py-3 text-sm font-black tracking-tight text-[#141415] transition-colors hover:bg-[#C0D87C]"
+              className="font-display w-full cursor-pointer rounded-xl bg-[#A2ED86] py-3 text-sm font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D]"
             >
               Got it
             </button>

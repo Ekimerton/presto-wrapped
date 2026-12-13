@@ -12,10 +12,10 @@ function PrestoCardFace({
 }) {
   const gradId = useId();
   const isFilled = variant === 'filled';
-  const limeStroke = isFilled ? '#BAD879' : 'rgba(20, 20, 21, 0.10)';
-  const whiteStroke = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.14)';
-  const wordmarkFill = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.16)';
-  const prestoFill = isFilled ? '#FFFFFF' : 'rgba(20, 20, 21, 0.14)';
+  const limeStroke = isFilled ? '#A2ED86' : 'rgba(162, 237, 134, 0.18)';
+  const whiteStroke = isFilled ? '#FFFFFF' : 'rgba(244, 244, 244, 0.16)';
+  const wordmarkFill = isFilled ? '#FFFFFF' : 'rgba(244, 244, 244, 0.20)';
+  const prestoFill = isFilled ? '#FFFFFF' : 'rgba(244, 244, 244, 0.16)';
 
   return (
     <svg
@@ -39,7 +39,7 @@ function PrestoCardFace({
         y="0"
         width="564"
         height="354"
-        fill={isFilled ? `url(#${gradId})` : '#F3F2EC'}
+        fill={isFilled ? `url(#${gradId})` : '#18241B'}
       />
 
       {/* Lime Metrolinx stripe drawn first so white stripe passes cleanly over it */}
@@ -92,6 +92,8 @@ interface MarqueeRibbonProps {
   direction: 'left' | 'right';
   ribbonId: 'upper' | 'lower';
   className: string;
+  textClassName?: string;
+  dotClassName?: string;
   exitAnimation: { x?: number; y?: number; opacity: number };
   transitionDuration: number;
   transitionEase: readonly [number, number, number, number];
@@ -102,6 +104,8 @@ function MarqueeRibbon({
   direction,
   ribbonId,
   className,
+  textClassName = 'text-[#F4F4F4]',
+  dotClassName = 'bg-[#A2ED86]',
   exitAnimation,
   transitionDuration,
   transitionEase,
@@ -137,11 +141,19 @@ function MarqueeRibbon({
           <div key={halfIndex} className="flex shrink-0 items-center">
             {repeatedPhrases.map((phrase) => (
               <div key={phrase.key} className="flex shrink-0 items-center">
-                <span className="font-wrapped-mono text-[10px] leading-none font-bold tracking-[0.16em] whitespace-nowrap text-white uppercase">
+                <span
+                  className={cn(
+                    'font-wrapped-mono text-[10px] leading-none font-bold tracking-[0.16em] whitespace-nowrap uppercase',
+                    textClassName,
+                  )}
+                >
                   {phrase.text}
                 </span>
                 <span
-                  className="mx-2.5 h-1 w-1 shrink-0 rounded-full bg-[#BAD879]"
+                  className={cn(
+                    'mx-2.5 h-1 w-1 shrink-0 rounded-full',
+                    dotClassName,
+                  )}
                   aria-hidden="true"
                 />
               </div>
@@ -344,7 +356,7 @@ export function OnboardingPrestoCard({
       <div className="relative h-full w-full">
         <PrestoCardFace variant="ghost" yearLabel={yearLabel} />
         {!isSettledReady ? (
-          <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#1D5244]/75 tabular-nums uppercase">
+          <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#A2ED86]/75 tabular-nums uppercase">
             SYNCING {fillPct}%
           </span>
         ) : null}
@@ -358,7 +370,7 @@ export function OnboardingPrestoCard({
       >
         <PrestoCardFace variant="filled" yearLabel={yearLabel} />
         {!isSettledReady ? (
-          <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#BAD879] tabular-nums uppercase">
+          <span className="font-wrapped-mono absolute bottom-3.5 left-4 text-[10px] leading-none font-bold tracking-[0.12em] text-[#A2ED86] tabular-nums uppercase">
             SYNCING {fillPct}%
           </span>
         ) : null}
@@ -371,8 +383,8 @@ export function OnboardingPrestoCard({
           style={{
             top: `calc(${frontierTopPct}% - 1px)`,
             background:
-              'linear-gradient(90deg, rgba(186,216,121,0.45) 0%, #BAD879 50%, rgba(186,216,121,0.45) 100%)',
-            boxShadow: '0 0 12px rgba(186, 216, 121, 0.65)',
+              'linear-gradient(90deg, rgba(162,237,134,0.45) 0%, #A2ED86 50%, rgba(162,237,134,0.45) 100%)',
+            boxShadow: '0 0 12px rgba(162, 237, 134, 0.65)',
           }}
           aria-hidden="true"
         />
@@ -381,8 +393,8 @@ export function OnboardingPrestoCard({
   );
 
   const shellClasses = cn(
-    'relative block h-full w-full overflow-hidden rounded-[16px] border border-[#141415]/12 text-left shadow-[0_14px_28px_rgba(20,20,21,0.16)] select-none',
-    isLogin && 'border-[#141415]/14 shadow-[0_16px_32px_rgba(20,20,21,0.20)]',
+    'relative block h-full w-full overflow-hidden rounded-[16px] border border-white/14 text-left shadow-[0_16px_32px_rgba(0,0,0,0.45)] select-none',
+    isLogin && 'border-white/16 shadow-[0_18px_36px_rgba(0,0,0,0.52)]',
   );
 
   const transitionEase = [0.22, 1, 0.36, 1] as const;
@@ -403,7 +415,7 @@ export function OnboardingPrestoCard({
             aria-label={`Tap to unwrap your ${yearLabel} PRESTO Wrapped`}
             className={cn(
               shellClasses,
-              'cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_34px_rgba(20,20,21,0.16)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-[#1D5244]',
+              'cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_34px_rgba(0,0,0,0.55)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-[#A2ED86]',
             )}
           >
             {cardSurface}
@@ -437,12 +449,14 @@ export function OnboardingPrestoCard({
               className="pointer-events-none absolute inset-0"
               aria-hidden="true"
             >
-              {/* Lower deep transit green marquee ribbon */}
+              {/* Lower deep forest green marquee ribbon */}
               <MarqueeRibbon
                 ribbonId="lower"
                 items={[`${yearLabel} WRAPPED`, 'TAP IN TO UNWRAP']}
                 direction="right"
-                className="top-[50%] z-10 h-[28px] -rotate-[4.5deg] bg-[#155748] shadow-[0_6px_14px_rgba(0,0,0,0.30)]"
+                className="top-[50%] z-10 h-[28px] -rotate-[4.5deg] border-[#A2ED86]/25 bg-[#1B3A23] shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
+                textClassName="text-[#F4F4F4]"
+                dotClassName="bg-[#A2ED86]"
                 exitAnimation={
                   prefersReducedMotion
                     ? { opacity: 0 }
@@ -452,12 +466,14 @@ export function OnboardingPrestoCard({
                 transitionEase={transitionEase}
               />
 
-              {/* Upper bold TTC crimson marquee ribbon */}
+              {/* Upper electric PRESTO lime marquee ribbon */}
               <MarqueeRibbon
                 ribbonId="upper"
                 items={['UNWRAP YOUR YEAR', 'PRESTO WRAPPED']}
                 direction="left"
-                className="top-[41%] z-20 h-[30px] rotate-[7deg] bg-[#C62B23] shadow-[0_8px_18px_rgba(0,0,0,0.38)]"
+                className="top-[41%] z-20 h-[30px] rotate-[7deg] border-[#111B13]/15 bg-[#A2ED86] shadow-[0_8px_18px_rgba(0,0,0,0.45)]"
+                textClassName="text-[#111B13]"
+                dotClassName="bg-[#111B13]"
                 exitAnimation={
                   prefersReducedMotion
                     ? { opacity: 0 }

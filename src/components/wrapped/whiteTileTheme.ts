@@ -19,12 +19,12 @@ export const TTC_LINE_BADGE_STYLE: Record<
 };
 
 export const WHITE_TILE_MODE_COLORS = [
-  '#F2C94C',
-  '#1B3B6F',
-  '#3C5D8F',
-  '#7A94BA',
-  '#BFCFE3',
-  '#D9E3F0',
+  '#A2ED86',
+  '#F4F4F4',
+  '#58B968',
+  '#2E7D4A',
+  '#86C79B',
+  '#224E32',
 ] as const;
 
 const FLAIR_FARES_TILES: ScatteredTileSpec[] = [
