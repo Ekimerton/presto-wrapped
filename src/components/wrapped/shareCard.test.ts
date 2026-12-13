@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { WrappedSummary } from '@/wrappedStats.ts';
 import {
   buildShareCardData,
+  computeSuperscriptMetrics,
   DEFAULT_SHARE_URL,
   resolveShareUrl,
 } from './shareCard.ts';
@@ -198,3 +199,23 @@ describe('resolveShareUrl', () => {
     }
   });
 });
+
+describe('computeSuperscriptMetrics', () => {
+  it('lifts dollar sign, cents, and meridiem proportionally using supPx instead of mainPx', () => {
+    const fares = computeSuperscriptMetrics(530, 132, 0.52, 0.34);
+    expect(fares).toEqual({ supPx: 69, supY: 507 });
+    const faresCapTop = fares.supY - fares.supPx * 0.7;
+    const mainCapTop = 530 - 132 * 0.7;
+    expect(faresCapTop).toBeGreaterThan(mainCapTop);
+
+    const clock = computeSuperscriptMetrics(820, 120, 0.42, 0.36);
+    expect(clock).toEqual({ supPx: 50, supY: 802 });
+    const clockCapTop = clock.supY - clock.supPx * 0.7;
+    const clockMainCapTop = 820 - 120 * 0.7;
+    expect(clockCapTop).toBeGreaterThan(clockMainCapTop);
+
+    const compactFares = computeSuperscriptMetrics(530, 96, 0.52, 0.34);
+    expect(compactFares).toEqual({ supPx: 50, supY: 513 });
+  });
+});
+

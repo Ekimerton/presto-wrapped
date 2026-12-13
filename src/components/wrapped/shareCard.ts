@@ -255,6 +255,17 @@ function fitFontSize(
   return minPx;
 }
 
+export function computeSuperscriptMetrics(
+  baselineY: number,
+  mainPx: number,
+  supRatio: number,
+  supLiftEm: number,
+): { supPx: number; supY: number } {
+  const supPx = Math.round(mainPx * supRatio);
+  const supY = baselineY - Math.round(supPx * supLiftEm);
+  return { supPx, supY };
+}
+
 function drawSuperscriptStat(
   ctx: CanvasRenderingContext2D,
   anchorX: number,
@@ -267,6 +278,7 @@ function drawSuperscriptStat(
     maxMainPx: number;
     minMainPx: number;
     supRatio: number;
+    supLiftEm?: number;
     align?: 'center' | 'left';
   },
 ) {
@@ -278,11 +290,17 @@ function drawSuperscriptStat(
     maxWidth,
     minMainPx,
     supRatio,
+    supLiftEm = 0.34,
     align = 'center',
   } = opts;
 
   while (mainPx >= minMainPx) {
-    const supPx = Math.round(mainPx * supRatio);
+    const { supPx, supY } = computeSuperscriptMetrics(
+      baselineY,
+      mainPx,
+      supRatio,
+      supLiftEm,
+    );
     ctx.font = `900 ${supPx}px ${DISPLAY_FONT_FAMILY}`;
     const prefixW = prefix ? ctx.measureText(prefix).width + 4 : 0;
     const suffixW = suffix ? ctx.measureText(suffix).width + 6 : 0;
@@ -291,7 +309,6 @@ function drawSuperscriptStat(
     if (prefixW + mainW + suffixW <= maxWidth || mainPx === minMainPx) {
       const totalW = prefixW + mainW + suffixW;
       let cursorX = align === 'left' ? anchorX : anchorX - totalW / 2;
-      const supY = baselineY - Math.round(mainPx * 0.44);
 
       ctx.fillStyle = CANVAS_INK;
       ctx.textAlign = 'left';
@@ -320,8 +337,14 @@ function drawSuperscriptStat(
 export async function renderShareCardBlob(
   data: ShareCardData,
 ): Promise<Blob> {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
+  if (typeof document !== 'undefined' && document.fonts) {
     try {
+      if (typeof document.fonts.load === 'function') {
+        await Promise.allSettled([
+          document.fonts.load('800 34px "Red Hat Display"'),
+          document.fonts.load('900 132px "Red Hat Display"'),
+        ]);
+      }
       await document.fonts.ready;
     } catch {
       // Proceed cleanly even if custom font loading settles with fallback
@@ -428,7 +451,8 @@ export async function renderShareCardBlob(
     maxWidth: colWidth,
     maxMainPx: 132,
     minMainPx: 68,
-    supRatio: 0.54,
+    supRatio: 0.52,
+    supLiftEm: 0.34,
     align: 'left',
   });
 
@@ -447,6 +471,7 @@ export async function renderShareCardBlob(
       maxMainPx: 120,
       minMainPx: 68,
       supRatio: 0.42,
+      supLiftEm: 0.36,
       align: 'left',
     });
   } else {
@@ -472,6 +497,7 @@ export async function renderShareCardBlob(
       maxMainPx: 120,
       minMainPx: 68,
       supRatio: 0.42,
+      supLiftEm: 0.36,
       align: 'left',
     });
   } else {
