@@ -547,7 +547,7 @@ export function OnboardingScreen({
                     inputMode="url"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="https://presto-wrapped.pages.dev"
+                    placeholder="https://prestowrapped.com"
                     className="font-wrapped-mono w-full rounded-lg border border-[#141415]/15 bg-[#F6F5F0] px-3 py-2 text-base text-[#141415] placeholder:text-[#141415]/35 focus:border-[#1D5244] focus:outline-none sm:text-xs"
                     value={proxyInput}
                     onChange={(e) => setProxyInput(e.target.value)}

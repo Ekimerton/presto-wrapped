@@ -184,6 +184,7 @@ describe('resolveShareUrl', () => {
   });
 
   it('falls back to DEFAULT_SHARE_URL when window or valid origin is unavailable', () => {
+    expect(DEFAULT_SHARE_URL).toBe('https://prestowrapped.com');
     try {
       delete (globalThis as { window?: unknown }).window;
       expect(resolveShareUrl()).toBe(DEFAULT_SHARE_URL);

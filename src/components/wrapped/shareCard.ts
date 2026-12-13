@@ -1,7 +1,7 @@
 import logoDarkDataUrl from '@/assets/logo-dark.png?inline';
 import type { WrappedPeriod, WrappedSummary } from '@/wrappedStats.ts';
 
-export const DEFAULT_SHARE_URL = 'https://presto-wrapped.teamify.workers.dev';
+export const DEFAULT_SHARE_URL = 'https://prestowrapped.com';
 
 export function resolveShareUrl(): string {
   if (typeof window !== 'undefined') {
