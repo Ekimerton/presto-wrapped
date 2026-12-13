@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { WrappedSummary } from '@/wrappedStats.ts';
-import { OnboardingScreen, type OnboardingScreenMode } from './OnboardingScreen.tsx';
+import {
+  GITHUB_REPO_URL,
+  OnboardingScreen,
+  type OnboardingScreenMode,
+} from './OnboardingScreen.tsx';
 
 function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
   return {
@@ -172,5 +176,23 @@ describe('OnboardingScreen SSR rendering', () => {
     const readyBtnBlock = extractButtonBlock(html, 'ready-get-started-btn');
     expect(readyBtnBlock).toContain('Get Started');
     expect(readyBtnBlock).not.toContain('disabled=');
+  });
+
+  it('renders non-affiliation disclaimer and GitHub repository link on login and ready screens', () => {
+    for (const html of [
+      renderOnboarding({ mode: 'login', isAuthenticating: false }),
+      renderOnboarding({ mode: 'ready', summary: makeSummary() }),
+    ]) {
+      expect(html).toContain('id="onboarding-footer"');
+      expect(html).toContain('Not affiliated with PRESTO or Metrolinx.');
+
+      const linkTag = extractElementTag(html, 'onboarding-github-link');
+      expect(linkTag).toContain(`href="${GITHUB_REPO_URL}"`);
+      expect(linkTag).toContain('target="_blank"');
+      expect(linkTag).toContain('rel="noopener noreferrer"');
+      expect(html).toMatch(
+        /<a[^>]*\bid="onboarding-github-link"[^>]*>[\s\S]*?GitHub[\s\S]*?<\/a>/,
+      );
+    }
   });
 });
