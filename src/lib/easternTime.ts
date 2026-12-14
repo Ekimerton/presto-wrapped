@@ -183,6 +183,7 @@ export function easternWallClockToDate(
   day: number,
   hour: number,
   minute = 0,
+  second = 0,
 ): Date {
   const targetWallMs = Date.UTC(year, month1to12 - 1, day, hour, minute, 0, 0);
 
@@ -192,7 +193,8 @@ export function easternWallClockToDate(
 
   const p2 = getEasternDateParts(new Date(candidateMs));
   const wall2Ms = Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, 0, 0);
-  return new Date(candidateMs + (targetWallMs - wall2Ms));
+  const minuteAlignedMs = candidateMs + (targetWallMs - wall2Ms);
+  return new Date(minuteAlignedMs + second * 1000);
 }
 
 export function easternWallClockToIso(
@@ -201,6 +203,14 @@ export function easternWallClockToIso(
   day: number,
   hour: number,
   minute = 0,
+  second = 0,
 ): string {
-  return easternWallClockToDate(year, month1to12, day, hour, minute).toISOString();
+  return easternWallClockToDate(
+    year,
+    month1to12,
+    day,
+    hour,
+    minute,
+    second,
+  ).toISOString();
 }

@@ -59,6 +59,8 @@ function makeSummary(overrides: Partial<WrappedSummary> = {}): WrappedSummary {
 function renderOnboarding(options: {
   mode: OnboardingScreenMode;
   isAuthenticating?: boolean;
+  initialEntryMethod?: 'csv' | 'credentials';
+  isCsvImport?: boolean;
   progress?: { stage: 'auth' | 'cards' | 'pages' | 'backfill' | 'enrich'; message: string } | null;
   summary?: WrappedSummary | null;
 }): string {
@@ -69,6 +71,8 @@ function renderOnboarding(options: {
       syncMode="real"
       yearLabel="2026"
       initialEmail="rider@example.com"
+      initialEntryMethod={options.initialEntryMethod}
+      isCsvImport={options.isCsvImport}
       proxyBaseUrl=""
       errorMessage={null}
       progress={options.progress ?? null}
@@ -100,9 +104,37 @@ function extractButtonBlock(html: string, id: string): string {
 }
 
 describe('OnboardingScreen SSR rendering', () => {
-  it('renders brief intro copy, marquee ribbons, and active inputs in idle login state', () => {
+  it('renders CSV upload as the default landing screen with a "Log in with creds instead" switch', () => {
     const html = renderOnboarding({ mode: 'login', isAuthenticating: false });
 
+    expect(html).toMatch(
+      /<p[^>]*\bid="csv-intro-copy"[^>]*>Upload your PRESTO CSV to see your 2026 transit recap\. Everything stays in your browser\.<\/p>/,
+    );
+    expect(html).toContain('id="csv-dropzone"');
+    expect(html).toContain('id="csv-file-input"');
+    expect(html).toContain('id="csv-help-btn"');
+    expect(html).toContain('data-marquee-ribbon="upper"');
+    expect(html).toContain('data-marquee-ribbon="lower"');
+    expect(html).not.toContain('id="presto-password"');
+    expect(html).not.toContain('role="progressbar"');
+
+    const uploadBtn = extractButtonBlock(html, 'csv-upload-btn');
+    expect(uploadBtn).toContain('Upload PRESTO CSV');
+
+    const credsBtn = extractButtonBlock(html, 'switch-to-creds-btn');
+    expect(credsBtn).toContain('Log in with creds instead');
+  });
+
+  it('renders credentials login form with back-to-CSV button when credentials entry method is active', () => {
+    const html = renderOnboarding({
+      mode: 'login',
+      isAuthenticating: false,
+      initialEntryMethod: 'credentials',
+    });
+
+    expect(extractButtonBlock(html, 'back-to-csv-btn')).toContain(
+      'Back to CSV upload',
+    );
     expect(html).toMatch(
       /<p[^>]*\bid="login-intro-copy"[^>]*>Sign in with your PRESTO account to see your 2026 transit recap\.<\/p>/,
     );
@@ -121,7 +153,7 @@ describe('OnboardingScreen SSR rendering', () => {
     expect(submitBlock).toContain('Tap In &amp; Unwrap 2026');
   });
 
-  it('keeps intro copy and marquee ribbons while showing loading animation and disabled fields during auth check', () => {
+  it('forces credentials panel with loading animation and disabled fields during auth check', () => {
     const html = renderOnboarding({ mode: 'login', isAuthenticating: true });
 
     expect(html).toContain('id="login-intro-copy"');
@@ -130,6 +162,7 @@ describe('OnboardingScreen SSR rendering', () => {
     expect(html).not.toContain('role="progressbar"');
 
     for (const id of [
+      'back-to-csv-btn',
       'presto-email',
       'presto-password',
       'toggle-password-visibility',
@@ -155,6 +188,7 @@ describe('OnboardingScreen SSR rendering', () => {
 
     expect(html).toContain('role="progressbar"');
     expect(html).not.toContain('id="login-intro-copy"');
+    expect(html).not.toContain('id="csv-intro-copy"');
     expect(html).not.toContain('data-marquee-ribbon');
 
     expect(html).toMatch(
@@ -165,17 +199,28 @@ describe('OnboardingScreen SSR rendering', () => {
     );
   });
 
-  it('renders enabled Get Started button and omits login intro copy when ready', () => {
-    const html = renderOnboarding({
+  it('renders enabled Get Started button and Start over / Sign out top label when ready', () => {
+    const credReadyHtml = renderOnboarding({
       mode: 'ready',
       summary: makeSummary(),
     });
-
-    expect(html).not.toContain('id="login-intro-copy"');
-
-    const readyBtnBlock = extractButtonBlock(html, 'ready-get-started-btn');
+    expect(credReadyHtml).not.toContain('id="login-intro-copy"');
+    expect(credReadyHtml).not.toContain('id="csv-intro-copy"');
+    expect(extractButtonBlock(credReadyHtml, 'ready-switch-account-btn')).toContain(
+      'Sign out',
+    );
+    const readyBtnBlock = extractButtonBlock(credReadyHtml, 'ready-get-started-btn');
     expect(readyBtnBlock).toContain('Get Started');
     expect(readyBtnBlock).not.toContain('disabled=');
+
+    const csvReadyHtml = renderOnboarding({
+      mode: 'ready',
+      isCsvImport: true,
+      summary: makeSummary(),
+    });
+    expect(extractButtonBlock(csvReadyHtml, 'ready-switch-account-btn')).toContain(
+      'Start over',
+    );
   });
 
   it('renders non-affiliation disclaimer and GitHub repository link on login and ready screens', () => {

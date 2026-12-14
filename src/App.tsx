@@ -24,7 +24,7 @@ import {
   mergeDatasets,
   saveStoredDataset,
 } from './storage.ts';
-import type { StoredDataset, SyncProgressEvent } from './types.ts';
+import type { StoredDataset, SyncProgressEvent, SyncResponse } from './types.ts';
 import { computeWrappedSummary, type WrappedPeriod } from './wrappedStats.ts';
 
 interface SyncSessionState {
@@ -175,6 +175,19 @@ export function App() {
     }
   }
 
+  const handleImportCsv = useCallback((incoming: SyncResponse) => {
+    preloadTtcDoorAudio();
+    unlockTtcDoorAudio();
+    const nextDataset = mergeDatasets(null, incoming, false);
+    setDataset(nextDataset);
+    saveStoredDataset(nextDataset);
+    setConnectError(null);
+    setSyncSession(null);
+    setReferenceNow(Date.now());
+    setActiveView('ready');
+    window.scrollTo(0, 0);
+  }, []);
+
   async function handleStartRealOnboardingSync(credentials: {
     email: string;
     password: string;
@@ -237,6 +250,12 @@ export function App() {
     referenceNow,
   );
 
+  const isCsvImport = Boolean(
+    dataset &&
+      dataset.cards.length > 0 &&
+      dataset.cards.every((c) => c.mediaType === 'CSV_IMPORT'),
+  );
+
   if (syncSession === null && dataset && activeView === 'wrapped') {
     return (
       <WrappedView
@@ -262,6 +281,7 @@ export function App() {
       syncMode={syncSession ? syncSession.mode : dataset?.isDemo ? 'demo' : 'real'}
       yearLabel={onboardingYearLabel}
       initialEmail={connectEmail}
+      isCsvImport={isCsvImport}
       proxyBaseUrl={proxyBaseUrl}
       errorMessage={connectError}
       progress={syncSession?.progress ?? null}
@@ -269,6 +289,8 @@ export function App() {
       summary={syncSession === null && dataset ? readySummary : null}
       onProxyBaseUrlChange={handleSaveProxyUrl}
       onStartRealSync={handleStartRealOnboardingSync}
+      onImportCsv={handleImportCsv}
+      onClearError={() => setConnectError(null)}
       onGetStarted={() => launchWrapped(getStartedPeriod)}
       onSeeAllTime={() => launchWrapped('all')}
       onSwitchAccount={handleSignOut}

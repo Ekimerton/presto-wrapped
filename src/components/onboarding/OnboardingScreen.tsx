@@ -1,9 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Loader2, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { normalizeProxyBaseUrl, SyncClientError } from '@/apiClient.ts';
 import { MobilePhoneFrame } from '@/components/MobilePhoneFrame.tsx';
-import type { SyncProgressEvent } from '@/types.ts';
+import { CsvImportError, parsePrestoCsvFiles } from '@/csvImport.ts';
+import type { SyncProgressEvent, SyncResponse } from '@/types.ts';
 import type { WrappedSummary } from '@/wrappedStats.ts';
 import {
   buildReadyWhimsyCopy,
@@ -23,6 +24,8 @@ interface OnboardingScreenProps {
   syncMode: 'real' | 'demo';
   yearLabel: string;
   initialEmail: string;
+  initialEntryMethod?: 'csv' | 'credentials';
+  isCsvImport?: boolean;
   proxyBaseUrl: string;
   errorMessage: string | null;
   progress: SyncProgressEvent | null;
@@ -34,6 +37,8 @@ interface OnboardingScreenProps {
     password: string;
     proxyBaseUrl: string;
   }) => void;
+  onImportCsv?: (dataset: SyncResponse) => void;
+  onClearError?: () => void;
   onGetStarted: () => void;
   onSeeAllTime: () => void;
   onSwitchAccount?: () => void;
@@ -45,6 +50,8 @@ export function OnboardingScreen({
   syncMode,
   yearLabel,
   initialEmail,
+  initialEntryMethod = 'csv',
+  isCsvImport = false,
   proxyBaseUrl,
   errorMessage,
   progress,
@@ -52,6 +59,8 @@ export function OnboardingScreen({
   summary,
   onProxyBaseUrlChange,
   onStartRealSync,
+  onImportCsv,
+  onClearError,
   onGetStarted,
   onSeeAllTime,
   onSwitchAccount,
@@ -59,6 +68,14 @@ export function OnboardingScreen({
   const prefersReducedMotion = Boolean(useReducedMotion());
   const isLogin = mode === 'login';
   const isReady = mode === 'ready';
+
+  const [entryMethod, setEntryMethod] = useState<'csv' | 'credentials'>(
+    initialEntryMethod,
+  );
+  const [isDraggingCsv, setIsDraggingCsv] = useState(false);
+  const [isParsingCsv, setIsParsingCsv] = useState(false);
+  const [csvHelpOpen, setCsvHelpOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
@@ -69,24 +86,52 @@ export function OnboardingScreen({
   const [localError, setLocalError] = useState<string | null>(null);
   const [prevMode, setPrevMode] = useState(mode);
 
+  const activeEntryMethod = isAuthenticating ? 'credentials' : entryMethod;
+
   if (mode !== prevMode) {
     setPrevMode(mode);
     if (mode !== 'login') {
       setPassword('');
       setShowPassword(false);
+    } else if (!isAuthenticating) {
+      setEntryMethod(initialEntryMethod);
     }
   }
 
   useEffect(() => {
-    if (!infoOpen) return;
+    if (!infoOpen && !csvHelpOpen) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setInfoOpen(false);
+        setCsvHelpOpen(false);
       }
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [infoOpen]);
+  }, [infoOpen, csvHelpOpen]);
+
+  async function handleCsvFiles(files: FileList | File[] | null) {
+    if (!files || files.length === 0 || isParsingCsv) return;
+    setIsParsingCsv(true);
+    setLocalError(null);
+    onClearError?.();
+
+    try {
+      const result = await parsePrestoCsvFiles(files);
+      onImportCsv?.(result.dataset);
+    } catch (err) {
+      setLocalError(
+        err instanceof CsvImportError
+          ? err.message
+          : 'Could not read that CSV file. Please try exporting again from prestocard.ca.',
+      );
+    } finally {
+      setIsParsingCsv(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -193,7 +238,11 @@ export function OnboardingScreen({
               onClick={onSwitchAccount}
               className="font-wrapped-mono cursor-pointer text-[11px] font-medium text-[#F4F4F4]/55 transition-colors hover:text-[#F4F4F4]"
             >
-              {syncMode === 'demo' ? 'Connect real card' : 'Sign out'}
+              {syncMode === 'demo'
+                ? 'Connect real card'
+                : isCsvImport
+                  ? 'Start over'
+                  : 'Sign out'}
             </button>
           ) : null}
         </div>
@@ -219,139 +268,304 @@ export function OnboardingScreen({
         <div className="mt-6 flex min-h-0 flex-1 flex-col sm:mt-7 [@media(max-height:700px)]:mt-2.5">
           <AnimatePresence mode="wait" initial={false}>
             {isLogin ? (
-              <motion.form
-                key="login-panel"
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={
-                  prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }
-                }
-                transition={panelTransition}
-                className="space-y-4 [@media(max-height:700px)]:space-y-2"
-                onSubmit={handleSubmit}
-                noValidate
-              >
-                <p
-                  id="login-intro-copy"
-                  className="text-sm leading-snug text-[#F4F4F4]/72 [@media(max-height:700px)]:text-xs"
+              activeEntryMethod === 'csv' ? (
+                <motion.div
+                  key="csv-panel"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={
+                    prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }
+                  }
+                  transition={panelTransition}
+                  className="space-y-3.5 [@media(max-height:700px)]:space-y-2"
                 >
-                  Sign in with your PRESTO account to see your {yearLabel} transit recap.
-                </p>
-
-                {displayedError ? (
-                  <div
-                    id="sync-error-alert"
-                    role="alert"
-                    className="rounded-xl border border-red-400/30 bg-red-950/60 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
+                  <p
+                    id="csv-intro-copy"
+                    className="text-sm leading-snug text-[#F4F4F4]/72 [@media(max-height:700px)]:text-xs"
                   >
-                    {displayedError}
-                  </div>
-                ) : null}
+                    Upload your PRESTO CSV to see your {yearLabel} transit recap.
+                    Everything stays in your browser.
+                  </p>
 
-                <div className="space-y-3.5 [@media(max-height:700px)]:space-y-2">
-                  <div>
-                    <label
-                      htmlFor="presto-email"
-                      className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#F4F4F4]/85"
+                  {displayedError ? (
+                    <div
+                      id="sync-error-alert"
+                      role="alert"
+                      className="rounded-xl border border-red-400/30 bg-red-950/60 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
                     >
-                      PRESTO Account Email
-                    </label>
-                    <input
-                      id="presto-email"
-                      name="email"
-                      type="email"
-                      inputMode="email"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      placeholder="you@example.com"
-                      disabled={isAuthenticating}
-                      className="w-full rounded-xl border border-white/14 bg-[#18261B] px-4 py-3.5 text-base leading-6 text-[#F4F4F4] shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-colors placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A2ED86]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="presto-password"
-                      className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#F4F4F4]/85"
-                    >
-                      PRESTO Password
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        id="presto-password"
-                        name="password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        placeholder="••••••••••••"
-                        disabled={isAuthenticating}
-                        className="w-full rounded-xl border border-white/14 bg-[#18261B] px-4 py-3.5 pr-16 text-base leading-6 text-[#F4F4F4] shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-colors placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A2ED86]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        required
-                      />
-                      <button
-                        id="toggle-password-visibility"
-                        type="button"
-                        disabled={isAuthenticating}
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#A2ED86] transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
-                      >
-                        {showPassword ? 'Hide' : 'Show'}
-                      </button>
+                      {displayedError}
                     </div>
-                    <button
-                      id="login-info-btn"
-                      type="button"
-                      disabled={isAuthenticating}
-                      onClick={() => setInfoOpen(true)}
-                      className="font-wrapped-mono mt-2 inline-flex items-center gap-1.5 text-xs text-[#A2ED86] underline underline-offset-4 transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
-                    >
-                      About your login info
-                    </button>
-                  </div>
-                </div>
+                  ) : null}
 
-                <div className="pt-0.5">
-                  <button
-                    id="sync-submit-btn"
-                    type="submit"
-                    data-cuelume-tap
-                    aria-busy={isAuthenticating}
-                    data-authenticating={isAuthenticating ? 'true' : undefined}
-                    disabled={isAuthenticating || !email.trim() || !password}
+                  <input
+                    ref={fileInputRef}
+                    id="csv-file-input"
+                    type="file"
+                    accept=".csv,text/csv,text/plain"
+                    multiple
+                    className="sr-only"
+                    onChange={(e) => void handleCsvFiles(e.target.files)}
+                  />
+
+                  <div
+                    id="csv-dropzone"
+                    onClick={() => {
+                      if (!isParsingCsv) fileInputRef.current?.click();
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!isParsingCsv) setIsDraggingCsv(true);
+                    }}
+                    onDragLeave={(e) => {
+                      if (
+                        e.currentTarget === e.target ||
+                        !e.currentTarget.contains(e.relatedTarget as Node | null)
+                      ) {
+                        setIsDraggingCsv(false);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDraggingCsv(false);
+                      void handleCsvFiles(e.dataTransfer.files);
+                    }}
                     className={
-                      isAuthenticating
-                        ? 'font-display presto-lime-btn-shadow presto-btn-shimmer relative flex w-full cursor-wait items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-colors [@media(max-height:700px)]:py-3'
-                        : 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:py-3'
+                      isDraggingCsv
+                        ? 'cursor-pointer rounded-2xl border border-dashed border-[#A2ED86] bg-[#1D2F20] p-4 text-center transition-colors [@media(max-height:700px)]:p-3'
+                        : 'cursor-pointer rounded-2xl border border-dashed border-[#A2ED86]/35 bg-[#18261B] p-4 text-center transition-colors hover:border-[#A2ED86]/70 [@media(max-height:700px)]:p-3'
                     }
                   >
-                    {isAuthenticating ? (
-                      <>
-                        <Loader2
-                          className={
-                            prefersReducedMotion
-                              ? 'relative z-10 h-4 w-4 shrink-0'
-                              : 'relative z-10 h-4 w-4 shrink-0 animate-spin'
-                          }
-                          strokeWidth={2.5}
-                          aria-hidden="true"
-                        />
-                        <span className="relative z-10">Signing in…</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Tap In &amp; Unwrap {yearLabel}</span>
-                        <span aria-hidden="true">→</span>
-                      </>
-                    )}
+                    <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl bg-[#A2ED86]/12 text-[#A2ED86] [@media(max-height:700px)]:mb-1.5 [@media(max-height:700px)]:h-8 [@media(max-height:700px)]:w-8">
+                      <Upload
+                        className="h-5 w-5 [@media(max-height:700px)]:h-4 [@media(max-height:700px)]:w-4"
+                        strokeWidth={2.2}
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    <p className="font-display text-sm font-bold text-[#F4F4F4]">
+                      Drop your PRESTO .csv here
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#F4F4F4]/55">
+                      Transaction History or Transit Usage Report
+                    </p>
+
+                    <button
+                      id="csv-upload-btn"
+                      type="button"
+                      data-cuelume-tap
+                      disabled={isParsingCsv}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        fileInputRef.current?.click();
+                      }}
+                      className={
+                        isParsingCsv
+                          ? 'font-display presto-lime-btn-shadow presto-btn-shimmer relative mt-3.5 flex w-full cursor-wait items-center justify-center gap-2 overflow-hidden rounded-xl bg-[#A2ED86] py-3 text-base font-black tracking-tight text-[#111B13] transition-colors [@media(max-height:700px)]:mt-2.5 [@media(max-height:700px)]:py-2.5'
+                          : 'font-display presto-lime-btn-shadow mt-3.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#A2ED86] py-3 text-base font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:mt-2.5 [@media(max-height:700px)]:py-2.5'
+                      }
+                    >
+                      {isParsingCsv ? (
+                        <>
+                          <Loader2
+                            className={
+                              prefersReducedMotion
+                                ? 'relative z-10 h-4 w-4 shrink-0'
+                                : 'relative z-10 h-4 w-4 shrink-0 animate-spin'
+                            }
+                            strokeWidth={2.5}
+                            aria-hidden="true"
+                          />
+                          <span className="relative z-10">Reading CSV…</span>
+                        </>
+                      ) : (
+                        <span>Upload PRESTO CSV</span>
+                      )}
+                    </button>
+                  </div>
+
+                  <button
+                    id="csv-help-btn"
+                    type="button"
+                    disabled={isParsingCsv}
+                    onClick={() => setCsvHelpOpen(true)}
+                    className="font-wrapped-mono inline-flex items-center gap-1.5 text-xs text-[#A2ED86] underline underline-offset-4 transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
+                  >
+                    How do I download my CSV?
                   </button>
-                </div>
-              </motion.form>
+
+                  <div className="flex items-center gap-3 pt-0.5 [@media(max-height:700px)]:pt-0">
+                    <span className="h-px flex-1 bg-white/12" aria-hidden="true" />
+                    <span className="font-wrapped-mono text-[11px] uppercase tracking-wider text-[#F4F4F4]/40">
+                      or
+                    </span>
+                    <span className="h-px flex-1 bg-white/12" aria-hidden="true" />
+                  </div>
+
+                  <button
+                    id="switch-to-creds-btn"
+                    type="button"
+                    data-cuelume-tap
+                    disabled={isParsingCsv}
+                    onClick={() => {
+                      setLocalError(null);
+                      onClearError?.();
+                      setEntryMethod('credentials');
+                    }}
+                    className="font-display flex w-full cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-[#18261B] py-3 text-sm font-bold tracking-tight text-[#F4F4F4]/85 transition-colors hover:border-[#A2ED86]/45 hover:text-[#F4F4F4] disabled:cursor-not-allowed disabled:opacity-45 [@media(max-height:700px)]:py-2.5"
+                  >
+                    Log in with creds instead
+                  </button>
+                </motion.div>
+              ) : (
+                <motion.form
+                  key="login-panel"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={
+                    prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }
+                  }
+                  transition={panelTransition}
+                  className="space-y-3.5 [@media(max-height:700px)]:space-y-2"
+                  onSubmit={handleSubmit}
+                  noValidate
+                >
+                  <button
+                    id="back-to-csv-btn"
+                    type="button"
+                    disabled={isAuthenticating}
+                    onClick={() => {
+                      setLocalError(null);
+                      onClearError?.();
+                      setEntryMethod('csv');
+                    }}
+                    className="font-wrapped-mono inline-flex items-center gap-1 text-xs text-[#A2ED86] underline underline-offset-4 transition-colors hover:text-[#C2F5AE] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    ← Back to CSV upload
+                  </button>
+
+                  <p
+                    id="login-intro-copy"
+                    className="text-sm leading-snug text-[#F4F4F4]/72 [@media(max-height:700px)]:text-xs"
+                  >
+                    Sign in with your PRESTO account to see your {yearLabel} transit recap.
+                  </p>
+
+                  {displayedError ? (
+                    <div
+                      id="sync-error-alert"
+                      role="alert"
+                      className="rounded-xl border border-red-400/30 bg-red-950/60 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
+                    >
+                      {displayedError}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-3.5 [@media(max-height:700px)]:space-y-2">
+                    <div>
+                      <label
+                        htmlFor="presto-email"
+                        className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#F4F4F4]/85"
+                      >
+                        PRESTO Account Email
+                      </label>
+                      <input
+                        id="presto-email"
+                        name="email"
+                        type="email"
+                        inputMode="email"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder="you@example.com"
+                        disabled={isAuthenticating}
+                        className="w-full rounded-xl border border-white/14 bg-[#18261B] px-4 py-3.5 text-base leading-6 text-[#F4F4F4] shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-colors placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A2ED86]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="presto-password"
+                        className="font-wrapped-sans mb-1.5 block text-xs font-bold text-[#F4F4F4]/85"
+                      >
+                        PRESTO Password
+                      </label>
+                      <div className="relative flex items-center">
+                        <input
+                          id="presto-password"
+                          name="password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          placeholder="••••••••••••"
+                          disabled={isAuthenticating}
+                          className="w-full rounded-xl border border-white/14 bg-[#18261B] px-4 py-3.5 pr-16 text-base leading-6 text-[#F4F4F4] shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-colors placeholder:text-[#F4F4F4]/35 focus:border-[#A2ED86] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A2ED86]/30 disabled:opacity-65 [@media(max-height:700px)]:py-2.5"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          required
+                        />
+                        <button
+                          id="toggle-password-visibility"
+                          type="button"
+                          disabled={isAuthenticating}
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="font-wrapped-mono absolute right-3.5 px-1 py-2 text-xs font-bold text-[#A2ED86] transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
+                        >
+                          {showPassword ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
+                      <button
+                        id="login-info-btn"
+                        type="button"
+                        disabled={isAuthenticating}
+                        onClick={() => setInfoOpen(true)}
+                        className="font-wrapped-mono mt-2 inline-flex items-center gap-1.5 text-xs text-[#A2ED86] underline underline-offset-4 transition-colors hover:text-[#C2F5AE] disabled:opacity-45"
+                      >
+                        About your login info
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-0.5">
+                    <button
+                      id="sync-submit-btn"
+                      type="submit"
+                      data-cuelume-tap
+                      aria-busy={isAuthenticating}
+                      data-authenticating={isAuthenticating ? 'true' : undefined}
+                      disabled={isAuthenticating || !email.trim() || !password}
+                      className={
+                        isAuthenticating
+                          ? 'font-display presto-lime-btn-shadow presto-btn-shimmer relative flex w-full cursor-wait items-center justify-center gap-2.5 overflow-hidden rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-colors [@media(max-height:700px)]:py-3'
+                          : 'font-display presto-lime-btn-shadow flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#A2ED86] py-3.5 text-base font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D] disabled:cursor-not-allowed disabled:opacity-55 [@media(max-height:700px)]:py-3'
+                      }
+                    >
+                      {isAuthenticating ? (
+                        <>
+                          <Loader2
+                            className={
+                              prefersReducedMotion
+                                ? 'relative z-10 h-4 w-4 shrink-0'
+                                : 'relative z-10 h-4 w-4 shrink-0 animate-spin'
+                            }
+                            strokeWidth={2.5}
+                            aria-hidden="true"
+                          />
+                          <span className="relative z-10">Signing in…</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Tap In &amp; Unwrap {yearLabel}</span>
+                          <span aria-hidden="true">→</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </motion.form>
+              )
             ) : (
               <motion.div
                 key="sync-panel"
@@ -600,6 +814,79 @@ export function OnboardingScreen({
                 handleSaveProxyFromModal();
                 setInfoOpen(false);
               }}
+              className="font-display w-full cursor-pointer rounded-xl bg-[#A2ED86] py-3 text-sm font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D]"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {csvHelpOpen ? (
+        <div
+          id="csv-help-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-5 backdrop-blur-[3px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="csv-help-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCsvHelpOpen(false);
+          }}
+        >
+          <div className="max-h-[calc(100dvh-2.5rem)] w-full max-w-[340px] space-y-4 overflow-y-auto rounded-2xl border border-white/14 bg-[#17241A] p-5 text-[#F4F4F4] shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <h2
+                id="csv-help-title"
+                className="font-display text-xl leading-tight font-black text-[#F4F4F4]"
+              >
+                How to download your CSV
+              </h2>
+              <button
+                id="csv-help-close-x"
+                type="button"
+                onClick={() => setCsvHelpOpen(false)}
+                aria-label="Close"
+                className="font-wrapped-mono px-1 text-lg leading-none text-[#F4F4F4]/55 transition-colors hover:text-[#F4F4F4]"
+              >
+                ×
+              </button>
+            </div>
+
+            <ol className="list-decimal space-y-2.5 pl-4 text-sm leading-relaxed text-[#F4F4F4]/80">
+              <li>
+                Sign in at{' '}
+                <a
+                  href="https://www.prestocard.ca/en/sign-in"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#A2ED86] underline underline-offset-4 hover:text-[#C2F5AE]"
+                >
+                  prestocard.ca
+                </a>{' '}
+                and select your PRESTO card.
+              </li>
+              <li>
+                Open{' '}
+                <strong className="text-[#F4F4F4]">Transaction History</strong>{' '}
+                or <strong className="text-[#F4F4F4]">Reports</strong> →{' '}
+                <strong className="text-[#F4F4F4]">Transit Usage Report</strong>{' '}
+                for {yearLabel}.
+              </li>
+              <li>
+                Download as a <strong className="text-[#F4F4F4]">.csv</strong>{' '}
+                file and drop it here. You can select multiple files if needed.
+              </li>
+            </ol>
+
+            <p className="text-sm font-medium leading-relaxed text-[#A2ED86]">
+              Your CSV is parsed right in your browser—no password or server
+              upload required.
+            </p>
+
+            <button
+              id="csv-help-close-btn"
+              type="button"
+              onClick={() => setCsvHelpOpen(false)}
               className="font-display w-full cursor-pointer rounded-xl bg-[#A2ED86] py-3 text-sm font-black tracking-tight text-[#111B13] transition-colors hover:bg-[#B5F39D]"
             >
               Got it
